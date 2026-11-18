@@ -1,0 +1,1327 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  FileDown,
+  FileSpreadsheet,
+  LayoutGrid,
+  Lock,
+  Moon,
+  Printer,
+  RotateCcw,
+  Search,
+  Sun,
+  Table2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import {
+  ControleRegistro,
+  DispatchConfig,
+  EmailEntry,
+  FeriadoItem,
+  RegistroAula,
+} from './types/schedule';
+import {
+  DEFAULT_EMAILS,
+  DEFAULT_FERIADOS,
+  getDefaultRegistros,
+} from './data/defaultSchedule';
+import {
+  aggregateDados,
+  capitalize,
+  getHorarioAula,
+  getLabelDia,
+  normalizar,
+  ORDEM_DIAS_PLAN,
+  parseCellToRegistro,
+} from './utils/scheduleParser';
+import { exportScheduleToPDF } from './utils/pdfExporter';
+import {
+  consumeAuthReturnTab,
+  getAccessToken,
+  googleSignIn,
+  googleSignInWithRedirect,
+  initAuth,
+  logout,
+} from './services/googleAuth';
+import { MultiSelectDropdown } from './components/MultiSelectDropdown';
+import { ScheduleGrid } from './components/ScheduleGrid';
+import { CellEditModal } from './components/CellEditModal';
+import { ProfessorsView } from './components/ProfessorsView';
+import { HolidaysView } from './components/HolidaysView';
+import { WorkspaceDispatchView } from './components/WorkspaceDispatchView';
+import { ConfirmModal } from './components/ConfirmModal';
+import { PasswordModal } from './components/PasswordModal';
+import { ProfessorWorkloadModal } from './components/ProfessorWorkloadModal';
+import { GoogleSheetsModalTab } from './components/GoogleSheetsModal';
+
+type TabKey = 'grade' | 'professores' | 'feriados' | 'workspace';
+
+const STORAGE_KEYS = {
+  registros: 'empmc_2026_registros_v1',
+  emails: 'empmc_2026_emails_v1',
+  feriados: 'empmc_2026_feriados_v1',
+  controle: 'empmc_2026_controle_v1',
+  config: 'empmc_2026_dispatch_cfg_v1',
+  theme: 'empmc_2026_theme_v1',
+  migIliadaJordanGraziela: 'empmc_2026_mig_iliada_jordan_graziela_v1',
+  migCamilaGisella: 'empmc_2026_mig_camila_gisella_v1',
+  migHorarioOficial2026: 'empmc_2026_mig_horario_oficial_2026_v1',
+  migQuarta2Gisella: 'empmc_2026_mig_quarta_2_6a_gisella_v1',
+  migAdrianaMario: 'empmc_2026_mig_adriana_mario_v1',
+};
+
+function readStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function lightenHex(hex: string, ratio = 0.5): string {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.substring(0, 2), 16) || 59;
+  const g = parseInt(clean.substring(2, 4), 16) || 130;
+  const b = parseInt(clean.substring(4, 6), 16) || 246;
+  const lr = Math.round(r + (255 - r) * ratio);
+  const lg = Math.round(g + (255 - g) * ratio);
+  const lb = Math.round(b + (255 - b) * ratio);
+  return `rgb(${lr}, ${lg}, ${lb})`;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabKey>(() => {
+    const returnTab = consumeAuthReturnTab();
+    if (returnTab === 'workspace' || returnTab === 'professores' || returnTab === 'feriados') {
+      return returnTab;
+    }
+    return 'grade';
+  });
+  const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
+  const [sheetsModalTab, setSheetsModalTab] = useState<GoogleSheetsModalTab>('export');
+
+  // Dark mode state synced with <html class="dark">
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.theme);
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem(STORAGE_KEYS.theme, isDark ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  }, [isDark]);
+
+  // Core school data (synced once with official 2026 schedule PDF)
+  const [registros, setRegistros] = useState<RegistroAula[]>(() => {
+    const stored = readStorage<RegistroAula[] | null>(STORAGE_KEYS.registros, null);
+    try {
+      const syncedOficial = localStorage.getItem(STORAGE_KEYS.migHorarioOficial2026);
+      if (!stored || !syncedOficial) {
+        localStorage.setItem(STORAGE_KEYS.migIliadaJordanGraziela, '1');
+        localStorage.setItem(STORAGE_KEYS.migCamilaGisella, '1');
+        localStorage.setItem(STORAGE_KEYS.migHorarioOficial2026, '1');
+        localStorage.setItem(STORAGE_KEYS.migQuarta2Gisella, '1');
+        localStorage.setItem(STORAGE_KEYS.migAdrianaMario, '1');
+        return getDefaultRegistros();
+      }
+      let current = stored;
+      if (!localStorage.getItem(STORAGE_KEYS.migQuarta2Gisella)) {
+        current = current.map((r) => {
+          if (
+            normalizar(r.dia) === 'QUARTA-FEIRA' &&
+            r.horario.trim() === '2°' &&
+            r.turma.trim() === '6A'
+          ) {
+            return (
+              parseCellToRegistro(
+                r.dia,
+                r.horario,
+                r.turma,
+                'PORT GISELLA (SALA ANTONIETA DE BARROS)'
+              ) || r
+            );
+          }
+          return r;
+        });
+        localStorage.setItem(STORAGE_KEYS.migQuarta2Gisella, '1');
+      }
+      if (!localStorage.getItem(STORAGE_KEYS.migAdrianaMario)) {
+        current = current.map((r) => {
+          const normProf = normalizar(r.professor);
+          if (normProf === 'GEO ADRIANA' || normProf === 'ADRIANA') {
+            return {
+              ...r,
+              professor: 'GEO MÁRIO',
+              textoOriginal: r.salaRef
+                ? `GEO MÁRIO (${r.salaRef})`
+                : 'GEO MÁRIO',
+            };
+          }
+          if (normProf.includes('ADRIANA')) {
+            const nextProf = r.professor.replace(/ADRIANA/gi, 'MÁRIO');
+            const nextOrig = (r.textoOriginal || r.professor).replace(
+              /ADRIANA/gi,
+              'MÁRIO'
+            );
+            return {
+              ...r,
+              professor: nextProf,
+              textoOriginal: nextOrig,
+            };
+          }
+          return r;
+        });
+        localStorage.setItem(STORAGE_KEYS.migAdrianaMario, '1');
+      }
+      return current;
+    } catch {
+      if (!stored) return getDefaultRegistros();
+    }
+    return stored;
+  });
+  const [emailEntries, setEmailEntries] = useState<EmailEntry[]>(() => {
+    const stored = readStorage(STORAGE_KEYS.emails, DEFAULT_EMAILS);
+    return stored.filter((e) => {
+      const n = normalizar(e.nome);
+      return (
+        n !== 'MAT ILIADA' &&
+        n !== 'ILIADA' &&
+        n !== 'PORT CAMILA' &&
+        n !== 'CAMILA' &&
+        n !== 'GEO ADRIANA' &&
+        n !== 'ADRIANA'
+      );
+    });
+  });
+  const [feriados, setFeriados] = useState<FeriadoItem[]>(() => {
+    const stored = readStorage(STORAGE_KEYS.feriados, DEFAULT_FERIADOS);
+    const updated = stored.map((f) =>
+      (f.dataBR === '20/11/2026' || f.dataBR === '20/11/2027') &&
+      f.descricao === 'Consciência Negra'
+        ? { ...f, descricao: 'Dia de Zumbi dos Palmares - Consciência Negra' }
+        : f
+    );
+    if (!updated.some((f) => f.dataBR === '20/11/2026')) {
+      updated.push({
+        id: 'f-13',
+        dataBR: '20/11/2026',
+        descricao: 'Dia de Zumbi dos Palmares - Consciência Negra',
+      });
+    }
+    return updated;
+  });
+  const [controle, setControle] = useState<Record<string, ControleRegistro>>(() =>
+    readStorage(STORAGE_KEYS.controle, {})
+  );
+  const [dispatchConfig, setDispatchConfig] = useState<DispatchConfig>(() => {
+    const saved = readStorage<DispatchConfig>(STORAGE_KEYS.config, {
+      dataInicio: '2026-03-03',
+      dataFim: '2026-07-10',
+      pularJaEnviados: true,
+      limiteAulasSemanais: 15,
+    });
+    return {
+      ...saved,
+      limiteAulasSemanais: saved.limiteAulasSemanais ?? 15,
+    };
+  });
+
+  // Persist domain data locally
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.registros, JSON.stringify(registros));
+  }, [registros]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.emails, JSON.stringify(emailEntries));
+  }, [emailEntries]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.feriados, JSON.stringify(feriados));
+  }, [feriados]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.controle, JSON.stringify(controle));
+  }, [controle]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(dispatchConfig));
+  }, [dispatchConfig]);
+
+  // Google Workspace Auth state (token strictly in memory)
+  const [user, setUser] = useState<User | null>(null);
+  const [hasToken, setHasToken] = useState(false);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = initAuth(
+      async (u) => {
+        setUser(u);
+        const tk = await getAccessToken();
+        setHasToken(Boolean(tk));
+        setAuthError(null);
+      },
+      (u) => {
+        setUser(u);
+        setHasToken(false);
+      },
+      (err) => {
+        setAuthError(err.message);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  // Responsive viewport detection for automatic mobile Cards view
+  const [isMobile, setIsMobile] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(max-width: 767px)').matches;
+  });
+  const [gridViewOverride, setGridViewOverride] = useState<'auto' | 'cards' | 'table'>('auto');
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const resolvedGridView: 'cards' | 'table' =
+    gridViewOverride === 'auto' ? (isMobile ? 'cards' : 'table') : gridViewOverride;
+
+  const handleSignIn = async () => {
+    setAuthError(null);
+    setIsSigningIn(true);
+    try {
+      const res = await googleSignIn();
+      setUser(res.user);
+      setHasToken(Boolean(res.accessToken));
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Falha ao conectar conta Google.'
+      );
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleSignInRedirect = async () => {
+    setAuthError(null);
+    try {
+      await googleSignInWithRedirect();
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Falha ao redirecionar para login Google.'
+      );
+    }
+  };
+
+  const handleSignOut = async () => {
+    await logout();
+    setUser(null);
+    setHasToken(false);
+  };
+
+  const [gradeSummaryProf, setGradeSummaryProf] = useState<string | null>(null);
+
+  const dados = useMemo(() => aggregateDados(registros), [registros]);
+
+  // Filters state (null = all selected)
+  const [selDias, setSelDias] = useState<string[] | null>(null);
+  const [selHorarios, setSelHorarios] = useState<string[] | null>(null);
+  const [selTurmas, setSelTurmas] = useState<string[] | null>(null);
+  const [selProfessores, setSelProfessores] = useState<string[] | null>(null);
+  const [showEspeciais, setShowEspeciais] = useState(true);
+
+  const [sortCol, setSortCol] = useState<'dia' | 'horario'>('dia');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  // Global search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Edit Mode Lock (requires password 5555)
+  const [isEditUnlocked, setIsEditUnlocked] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+
+  const [editingCell, setEditingCell] = useState<{
+    dia: string;
+    horario: string;
+    turma: string;
+    registro?: RegistroAula;
+  } | null>(null);
+  const [confirmRestoreSchedule, setConfirmRestoreSchedule] = useState(false);
+
+  const filteredResult = useMemo(() => {
+    const filtrado = registros.filter((r) => {
+      if (!showEspeciais && r.tipo === 'especial') return false;
+      if (selDias && !selDias.includes(r.dia.trim())) return false;
+      if (selHorarios && !selHorarios.includes(r.horario.trim())) return false;
+      if (selTurmas && !selTurmas.includes(r.turma.trim())) return false;
+      if (
+        selProfessores &&
+        !selProfessores.includes(r.professor.trim().toUpperCase())
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const hasActiveFilter =
+      !showEspeciais ||
+      (selDias !== null && selDias.length < dados.dias.length) ||
+      (selHorarios !== null && selHorarios.length < dados.horarios.length) ||
+      (selTurmas !== null && selTurmas.length < dados.turmas.length) ||
+      (selProfessores !== null && selProfessores.length < dados.professores.length);
+
+    const turmasComDados = new Set(filtrado.map((r) => r.turma.trim()));
+    const turmasVisiveis = hasActiveFilter
+      ? dados.turmas.filter((t) => turmasComDados.has(t))
+      : dados.turmas;
+
+    const diasSet = new Set(filtrado.map((r) => r.dia.trim()));
+    const horsSet = new Set(filtrado.map((r) => r.horario.trim()));
+
+    const diasUsados = Array.from(diasSet).sort((a, b) => {
+      let ai = ORDEM_DIAS_PLAN.findIndex(
+        (d) => normalizar(d) === normalizar(a)
+      );
+      let bi = ORDEM_DIAS_PLAN.findIndex(
+        (d) => normalizar(d) === normalizar(b)
+      );
+      if (ai < 0) ai = 99;
+      if (bi < 0) bi = 99;
+      return sortCol === 'dia' && sortDir === 'desc' ? bi - ai : ai - bi;
+    });
+
+    const horariosUsados = Array.from(horsSet).sort((a, b) =>
+      sortCol === 'horario' && sortDir === 'desc'
+        ? b.localeCompare(a)
+        : a.localeCompare(b)
+    );
+
+    return {
+      filtrado,
+      turmasVisiveis,
+      diasUsados,
+      horariosUsados,
+      hasActiveFilter,
+    };
+  }, [
+    registros,
+    showEspeciais,
+    selDias,
+    selHorarios,
+    selTurmas,
+    selProfessores,
+    dados,
+    sortCol,
+    sortDir,
+  ]);
+
+  const searchTokens = useMemo(
+    () =>
+      normalizar(searchQuery)
+        .split(/\s+/)
+        .filter(Boolean),
+    [searchQuery]
+  );
+  const searchActive = searchTokens.length > 0;
+
+  const searchMatches = useMemo(() => {
+    if (!searchActive) {
+      return {
+        keysList: [] as string[],
+        matchedKeys: new Set<string>(),
+        matchedTurmas: new Set<string>(),
+      };
+    }
+
+    const mapa: Record<string, Record<string, Record<string, RegistroAula>>> = {};
+    filteredResult.filtrado.forEach((r) => {
+      const dk = r.dia.trim();
+      const hk = r.horario.trim();
+      const tk = r.turma.trim();
+      if (!mapa[dk]) mapa[dk] = {};
+      if (!mapa[dk][hk]) mapa[dk][hk] = {};
+      mapa[dk][hk][tk] = r;
+    });
+
+    const keysList: string[] = [];
+    const matchedKeys = new Set<string>();
+    const matchedTurmas = new Set<string>();
+
+    filteredResult.turmasVisiveis.forEach((t) => {
+      const normTurma = normalizar(t);
+      if (searchTokens.every((tok) => normTurma.includes(tok))) {
+        matchedTurmas.add(t);
+      }
+    });
+
+    filteredResult.diasUsados.forEach((dia) => {
+      const labelDia = getLabelDia(dia);
+      filteredResult.horariosUsados.forEach((hor) => {
+        const slot = getHorarioAula(hor);
+        filteredResult.turmasVisiveis.forEach((turma) => {
+          const entry = mapa[dia]?.[hor]?.[turma];
+          if (!entry) return;
+
+          const haystack = normalizar(
+            [
+              entry.professor,
+              entry.textoOriginal,
+              entry.salaRef,
+              turma,
+              dia,
+              labelDia,
+              hor,
+              slot.inicio,
+              slot.fim,
+            ]
+              .filter(Boolean)
+              .join(' ')
+          );
+
+          if (searchTokens.every((tok) => haystack.includes(tok))) {
+            const key = `${dia.trim()}|${hor.trim()}|${turma.trim()}`;
+            keysList.push(key);
+            matchedKeys.add(key);
+          }
+        });
+      });
+    });
+
+    return { keysList, matchedKeys, matchedTurmas };
+  }, [searchActive, searchTokens, filteredResult]);
+
+  useEffect(() => {
+    setActiveMatchIndex(0);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (!searchActive || searchMatches.keysList.length === 0) return;
+    if (activeMatchIndex >= searchMatches.keysList.length) {
+      setActiveMatchIndex(0);
+    }
+  }, [activeMatchIndex, searchActive, searchMatches.keysList.length]);
+
+  const activeMatchKey =
+    searchActive && searchMatches.keysList.length > 0
+      ? searchMatches.keysList[activeMatchIndex % searchMatches.keysList.length]
+      : null;
+
+  useEffect(() => {
+    if (!activeMatchKey || activeTab !== 'grade') return;
+    const timer = setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-match-key="${CSS.escape(activeMatchKey)}"]`
+      );
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    }, 40);
+    return () => clearTimeout(timer);
+  }, [activeMatchKey, activeTab]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setEditingCell(null);
+        setActiveTab('workspace');
+        setSheetsModalTab('export');
+        setSheetsModalOpen(true);
+        return;
+      }
+
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        const isEditable =
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          (e.target as HTMLElement | null)?.isContentEditable;
+        if (!isEditable) {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const stepMatch = (delta: number) => {
+    const total = searchMatches.keysList.length;
+    if (total === 0) return;
+    if (activeTab !== 'grade') setActiveTab('grade');
+    setActiveMatchIndex((prev) => (prev + delta + total) % total);
+  };
+
+  const limparFiltros = () => {
+    setSelDias(null);
+    setSelHorarios(null);
+    setSelTurmas(null);
+    setSelProfessores(null);
+    setShowEspeciais(true);
+    setSearchQuery('');
+  };
+
+  const handleToggleSort = (col: 'dia' | 'horario') => {
+    if (sortCol === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortCol(col);
+      setSortDir('asc');
+    }
+  };
+
+  const handleLegendClick = (prof: string) => {
+    if (selProfessores && selProfessores.length === 1 && selProfessores[0] === prof) {
+      setSelProfessores(null);
+    } else {
+      setSelProfessores([prof]);
+    }
+  };
+
+  const handleSaveCell = (
+    dia: string,
+    horario: string,
+    turma: string,
+    rawText: string
+  ) => {
+    if (!isEditUnlocked) return;
+    setRegistros((prev) => {
+      const filtered = prev.filter(
+        (r) => !(r.dia === dia && r.horario === horario && r.turma === turma)
+      );
+      if (!rawText) return filtered;
+      const parsed = parseCellToRegistro(dia, horario, turma, rawText);
+      return parsed ? [...filtered, parsed] : filtered;
+    });
+  };
+
+  const handleMarkSent = (nomeOriginal: string, email: string) => {
+    const chave = normalizar(nomeOriginal);
+    const agora = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const dataEnvio = `${pad(agora.getDate())}/${pad(agora.getMonth() + 1)}/${agora.getFullYear()} ${pad(
+      agora.getHours()
+    )}:${pad(agora.getMinutes())}`;
+    setControle((prev) => ({
+      ...prev,
+      [chave]: {
+        chaveNormalizada: chave,
+        nomeOriginal,
+        email,
+        dataEnvio,
+        status: 'OK',
+      },
+    }));
+  };
+
+  const activeFilterSummary = useMemo(() => {
+    const items: string[] = [];
+    if (selDias !== null) items.push(`Dia (${selDias.length})`);
+    if (selHorarios !== null) items.push(`Horário (${selHorarios.length})`);
+    if (selTurmas !== null) items.push(`Turma (${selTurmas.length})`);
+    if (selProfessores !== null) items.push(`Professor (${selProfessores.length})`);
+    if (!showEspeciais) items.push('Sem atividades especiais');
+    return items;
+  }, [selDias, selHorarios, selTurmas, selProfessores, showEspeciais]);
+
+  const handleExportPDF = () => {
+    exportScheduleToPDF({
+      registros: filteredResult.filtrado,
+      turmasVisiveis: filteredResult.turmasVisiveis,
+      diasUsados: filteredResult.diasUsados,
+      horariosUsados: filteredResult.horariosUsados,
+      coresProf: dados.cores,
+      activeFilterSummary,
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+      {/* Top Bar — 3-Zone Contract */}
+      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 no-print">
+        <div className="max-w-[1400px] mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:h-16 flex flex-wrap items-center justify-between gap-2 sm:gap-8">
+          <a
+            href="#grade"
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveTab('grade');
+            }}
+            className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 order-1"
+          >
+            EMPMC 2026
+          </a>
+
+          <nav className="order-3 sm:order-2 w-full sm:w-auto flex items-center gap-4 sm:gap-6 overflow-x-auto border-t border-slate-100 dark:border-slate-800 sm:border-t-0 pt-1 sm:pt-0">
+            {(
+              [
+                { key: 'grade', label: 'Grade Horária' },
+                { key: 'professores', label: 'Professores' },
+                { key: 'feriados', label: 'Feriados' },
+                { key: 'workspace', label: 'Envios & Agenda' },
+              ] as { key: TabKey; label: string }[]
+            ).map((item) => {
+              const active = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setActiveTab(item.key)}
+                  className={`py-2 sm:py-5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
+                      : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="shrink-0 order-2 sm:order-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab !== 'grade') setActiveTab('grade');
+                setTimeout(() => window.print(), 50);
+              }}
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-blue-600 rounded-md hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Imprimir Grade</span>
+              <span className="sm:hidden">Imprimir</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-[1400px] mx-auto px-3 sm:px-6 py-4 sm:py-6 overflow-x-hidden">
+        {authError && activeTab !== 'workspace' && (
+          <div className="mb-4 px-4 py-3 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-md text-xs text-red-700 dark:text-red-300 flex items-center justify-between no-print">
+            <span>{authError}</span>
+            <button
+              type="button"
+              onClick={() => setAuthError(null)}
+              className="text-red-500 hover:text-red-700 dark:hover:text-red-200 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Top Global Search + Workspace Controls */}
+        <div className="mb-5 space-y-2.5 no-print">
+          {/* Global Search Bar */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 sm:px-3.5 py-2.5 flex flex-wrap items-center gap-2.5 shadow-2xs">
+            <div className="relative w-full sm:flex-1 sm:min-w-[240px] flex items-center min-w-0">
+              <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSearchQuery('');
+                    searchInputRef.current?.blur();
+                  } else if (e.key === 'Enter' && searchQuery.trim()) {
+                    e.preventDefault();
+                    if (activeTab !== 'grade') {
+                      setActiveTab('grade');
+                    } else {
+                      stepMatch(e.shiftKey ? -1 : 1);
+                    }
+                  }
+                }}
+                placeholder="Pesquisar aula, professor, turma, sala ou horário... (atalho /)"
+                aria-label="Pesquisa global na grade"
+                className="w-full pl-9 pr-8 py-1.5 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Limpar pesquisa"
+                  className="absolute right-2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {searchActive && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold tabular-nums ${
+                    searchMatches.keysList.length > 0
+                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {searchMatches.keysList.length > 0
+                    ? `${activeMatchIndex + 1} de ${searchMatches.keysList.length} encontrado(s)`
+                    : 'Nenhum resultado na grade'}
+                </span>
+
+                {searchMatches.keysList.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => stepMatch(-1)}
+                      title="Resultado anterior"
+                      className="p-1.5 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stepMatch(1)}
+                      title="Próximo resultado"
+                      className="p-1.5 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+
+                {activeTab !== 'grade' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('grade')}
+                    className="px-2.5 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors cursor-pointer"
+                  >
+                    Ver na Grade
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Workspace Control Bar: Edit Mode Lock + Dark Mode Toggle */}
+          <div className="px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              {isEditUnlocked ? (
+                <>
+                  <Unlock className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    <strong className="text-emerald-800 dark:text-emerald-300">
+                      Edição ativada
+                    </strong>{' '}
+                    · Alterações de grade, emails, feriados e envios liberadas
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                  <span>
+                    <strong className="text-slate-800 dark:text-slate-100">
+                      Modo visualização
+                    </strong>{' '}
+                    · Edição protegida por senha
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('workspace');
+                  setSheetsModalTab('export');
+                  setSheetsModalOpen(true);
+                }}
+                title="Abrir exportação e sincronização Google Sheets (Ctrl+S)"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-md hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Google Sheets
+                <kbd className="hidden sm:inline-block px-1 py-0.5 text-[10px] font-mono bg-white/80 dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded">
+                  Ctrl+S
+                </kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsDark((prev) => !prev)}
+                aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {isDark ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                    Modo Claro
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-slate-600" />
+                    Modo Escuro
+                  </>
+                )}
+              </button>
+
+              {isEditUnlocked ? (
+                <button
+                  type="button"
+                  onClick={() => setIsEditUnlocked(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  Bloquear Edição
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  Ativar Edição
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {activeTab === 'grade' && (
+          <div className="space-y-5">
+            {/* Print-only Header */}
+            <div className="hidden print-only mb-3">
+              <h1 className="text-lg font-bold text-slate-900">
+                Horário Escolar — EMPMC 2026
+              </h1>
+              <p className="text-xs text-slate-600">
+                Turmas: {filteredResult.turmasVisiveis.join(' · ')}
+              </p>
+            </div>
+
+            {/* Filters Panel */}
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5 sm:p-5 space-y-4 no-print">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-end">
+                <MultiSelectDropdown
+                  id="dia"
+                  label="Dia da Semana"
+                  allLabel="Todos os dias"
+                  options={dados.dias.map((d) => ({
+                    value: d,
+                    label: getLabelDia(d),
+                  }))}
+                  selected={selDias}
+                  onChange={setSelDias}
+                />
+
+                <MultiSelectDropdown
+                  id="horario"
+                  label="Horário"
+                  allLabel="Todos os horários"
+                  options={dados.horarios.map((h) => {
+                    const t = getHorarioAula(h);
+                    return {
+                      value: h,
+                      label:
+                        t.inicio !== '--:--' ? `${h} (${t.inicio}–${t.fim})` : h,
+                    };
+                  })}
+                  selected={selHorarios}
+                  onChange={setSelHorarios}
+                />
+
+                <MultiSelectDropdown
+                  id="turma"
+                  label="Turma"
+                  allLabel="Todas as turmas"
+                  options={dados.turmas.map((t) => ({ value: t, label: t }))}
+                  selected={selTurmas}
+                  onChange={setSelTurmas}
+                />
+
+                <MultiSelectDropdown
+                  id="professor"
+                  label="Professor"
+                  allLabel="Todos os professores"
+                  searchable
+                  searchPlaceholder="Buscar professor..."
+                  options={dados.professores.map((p) => ({
+                    value: p,
+                    label: capitalize(p),
+                    color: dados.cores[p],
+                  }))}
+                  selected={selProfessores}
+                  onChange={setSelProfessores}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+                  <span>
+                    {activeFilterSummary.length === 0 ? (
+                      'Nenhum filtro ativo'
+                    ) : (
+                      <>
+                        Filtros ativos:{' '}
+                        <strong className="text-slate-800 dark:text-slate-200">
+                          {activeFilterSummary.join(' · ')}
+                        </strong>
+                      </>
+                    )}
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={showEspeciais}
+                      onChange={(e) => setShowEspeciais(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-blue-600"
+                    />
+                    Exibir atividades especiais (Vivência, Conexão, GC, MU, IC)
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportPDF}
+                    disabled={filteredResult.filtrado.length === 0}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    Exportar PDF
+                  </button>
+                  {isEditUnlocked && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRestoreSchedule(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700 rounded-md hover:border-slate-300 dark:hover:border-slate-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Restaurar original
+                    </button>
+                  )}
+                  {filteredResult.hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={limparFiltros}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Limpar tudo
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Interactive Professor Legend */}
+            {dados.professores.length > 0 && (
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-5 py-4 no-print">
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-2.5">
+                  <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Professores — clique para filtrar na grade
+                  </h2>
+                  <div className="flex items-center gap-3">
+                    {selProfessores && selProfessores.length === 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setGradeSummaryProf(selProfessores[0])}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" />
+                        Resumo de carga ({capitalize(selProfessores[0])})
+                      </button>
+                    )}
+                    {selProfessores && (
+                      <button
+                        type="button"
+                        onClick={() => setSelProfessores(null)}
+                        className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      >
+                        Mostrar todos
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {dados.professores.map((prof) => {
+                    const cor = dados.cores[prof] || '#1a73e8';
+                    const textColor = isDark ? lightenHex(cor, 0.5) : cor;
+                    const isInactive =
+                      selProfessores !== null && !selProfessores.includes(prof);
+                    const isIsolated =
+                      selProfessores !== null &&
+                      selProfessores.length === 1 &&
+                      selProfessores[0] === prof;
+
+                    return (
+                      <button
+                        key={prof}
+                        type="button"
+                        onClick={() => handleLegendClick(prof)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold border transition-opacity whitespace-nowrap cursor-pointer ${
+                          isInactive ? 'opacity-30' : 'opacity-100'
+                        } ${isIsolated ? 'ring-2 ring-offset-1 ring-blue-600 dark:ring-offset-slate-900' : ''}`}
+                        style={{
+                          backgroundColor: isDark ? `${cor}26` : `${cor}14`,
+                          borderColor: `${cor}${isDark ? '66' : '45'}`,
+                          color: textColor,
+                        }}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: textColor }}
+                        />
+                        {capitalize(prof)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* Metadata Line + Mobile/Desktop View Toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 px-1 no-print tabular-nums">
+              <span>
+                Exibindo <strong className="text-slate-800 dark:text-slate-200">{filteredResult.diasUsados.length}</strong> dia(s) ·{' '}
+                <strong className="text-slate-800 dark:text-slate-200">{filteredResult.horariosUsados.length}</strong> horário(s) ·{' '}
+                <strong className="text-slate-800 dark:text-slate-200">{filteredResult.turmasVisiveis.length}</strong> turma(s) ·{' '}
+                <strong className="text-slate-800 dark:text-slate-200">{filteredResult.filtrado.length}</strong> registro(s)
+              </span>
+
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className="hidden sm:inline">
+                  {isEditUnlocked
+                    ? 'Clique em qualquer célula da grade para editar'
+                    : 'Clique em qualquer célula para visualizar detalhes'}
+                </span>
+
+                <div
+                  className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5"
+                  role="group"
+                  aria-label="Modo de visualização da grade"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setGridViewOverride('cards')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
+                      resolvedGridView === 'cards'
+                        ? 'bg-slate-900 dark:bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    Cartões
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGridViewOverride('table')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
+                      resolvedGridView === 'table'
+                        ? 'bg-slate-900 dark:bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Table2 className="w-3.5 h-3.5" />
+                    Tabela
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Weekly Timetable Matrix / Mobile Cards */}
+            <ScheduleGrid
+              registros={filteredResult.filtrado}
+              turmasVisiveis={filteredResult.turmasVisiveis}
+              diasUsados={filteredResult.diasUsados}
+              horariosUsados={filteredResult.horariosUsados}
+              coresProf={dados.cores}
+              isDark={isDark}
+              viewMode={resolvedGridView}
+              searchActive={searchActive}
+              matchedKeys={searchMatches.matchedKeys}
+              activeMatchKey={activeMatchKey}
+              matchedTurmas={searchMatches.matchedTurmas}
+              sortCol={sortCol}
+              sortDir={sortDir}
+              onToggleSort={handleToggleSort}
+              onSelectCell={setEditingCell}
+              onResetFilters={limparFiltros}
+            />
+          </div>
+        )}
+
+        {activeTab === 'professores' && (
+          <ProfessorsView
+            registros={registros}
+            professores={dados.professores}
+            coresProf={dados.cores}
+            emailEntries={emailEntries}
+            controle={controle}
+            feriados={feriados}
+            dispatchConfig={dispatchConfig}
+            canEdit={isEditUnlocked}
+            onRequestUnlock={() => setPasswordModalOpen(true)}
+            onUpdateEmailEntries={setEmailEntries}
+            onFilterProfessorInGrid={(prof) => {
+              setSelProfessores([prof]);
+              setActiveTab('grade');
+            }}
+          />
+        )}
+
+        {activeTab === 'feriados' && (
+          <HolidaysView
+            feriados={feriados}
+            canEdit={isEditUnlocked}
+            onRequestUnlock={() => setPasswordModalOpen(true)}
+            onAddFeriado={(dataBR, descricao) =>
+              setFeriados((prev) => [
+                ...prev,
+                { id: `f-${Date.now()}`, dataBR, descricao },
+              ])
+            }
+            onRemoveFeriado={(id) =>
+              setFeriados((prev) => prev.filter((f) => f.id !== id))
+            }
+            onRestoreDefaults={() => setFeriados(DEFAULT_FERIADOS)}
+          />
+        )}
+
+        {activeTab === 'workspace' && (
+          <WorkspaceDispatchView
+            user={user}
+            hasToken={hasToken}
+            isSigningIn={isSigningIn}
+            authError={authError}
+            onDismissAuthError={() => setAuthError(null)}
+            onSignIn={handleSignIn}
+            onSignInRedirect={handleSignInRedirect}
+            onSignOut={handleSignOut}
+            onFilterProfessorInGrid={(prof) => {
+              setSelProfessores([prof]);
+              setActiveTab('grade');
+            }}
+            onFilterSlotInGrid={(dia, horario) => {
+              setSelDias([dia]);
+              setSelHorarios([horario]);
+              setSelTurmas(null);
+              setSelProfessores(null);
+              setShowEspeciais(true);
+              setActiveTab('grade');
+            }}
+            onEditConflictCell={(reg) => {
+              setSelDias([reg.dia]);
+              setSelHorarios([reg.horario]);
+              setSelTurmas(null);
+              setSelProfessores(null);
+              setShowEspeciais(true);
+              setActiveTab('grade');
+              setEditingCell({
+                dia: reg.dia,
+                horario: reg.horario,
+                turma: reg.turma,
+                registro: reg,
+              });
+            }}
+            sheetsModalOpen={sheetsModalOpen}
+            sheetsModalInitialTab={sheetsModalTab}
+            onOpenSheetsModal={(tab = 'export') => {
+              setSheetsModalTab(tab);
+              setSheetsModalOpen(true);
+            }}
+            onCloseSheetsModal={() => setSheetsModalOpen(false)}
+            registros={registros}
+            professores={dados.professores}
+            coresProf={dados.cores}
+            emailEntries={emailEntries}
+            feriados={feriados}
+            controle={controle}
+            dispatchConfig={dispatchConfig}
+            canEdit={isEditUnlocked}
+            isDark={isDark}
+            onRequestUnlock={() => setPasswordModalOpen(true)}
+            onUpdateDispatchConfig={setDispatchConfig}
+            onMarkSent={handleMarkSent}
+            onResetControle={() => setControle({})}
+            onImportFromSheet={({
+              registros: nextReg,
+              emails: nextEmails,
+              feriados: nextFeriados,
+            }) => {
+              if (nextReg) setRegistros(nextReg);
+              if (nextEmails) setEmailEntries(nextEmails);
+              if (nextFeriados) setFeriados(nextFeriados);
+            }}
+          />
+        )}
+      </main>
+
+      <CellEditModal
+        cell={editingCell}
+        canEdit={isEditUnlocked}
+        hasToken={hasToken}
+        isSigningIn={isSigningIn}
+        dispatchConfig={dispatchConfig}
+        feriados={feriados}
+        coresProf={dados.cores}
+        onRequestUnlock={() => setPasswordModalOpen(true)}
+        onRequestSignIn={handleSignIn}
+        onSave={handleSaveCell}
+        onClose={() => setEditingCell(null)}
+      />
+
+      <PasswordModal
+        open={passwordModalOpen}
+        onUnlock={() => setIsEditUnlocked(true)}
+        onClose={() => setPasswordModalOpen(false)}
+      />
+
+      <ConfirmModal
+        open={confirmRestoreSchedule}
+        title="Restaurar grade original da EMPMC 2026?"
+        description="Todas as alterações manuais feitas nas células da grade serão substituídas pelos dados originais do script."
+        confirmLabel="Restaurar Grade"
+        variant="danger"
+        onConfirm={() => {
+          setRegistros(getDefaultRegistros());
+          setConfirmRestoreSchedule(false);
+        }}
+        onCancel={() => setConfirmRestoreSchedule(false)}
+      />
+
+      <ProfessorWorkloadModal
+        professor={gradeSummaryProf}
+        registros={registros}
+        corProf={gradeSummaryProf ? dados.cores[gradeSummaryProf] : undefined}
+        limiteAulas={dispatchConfig.limiteAulasSemanais ?? 15}
+        onClose={() => setGradeSummaryProf(null)}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,849 @@
+// ============================================================
+// HORÁRIO ESCOLAR — Código.gs
+// EMPMC 2026  |  Turmas: 6A · 7B · 8C · 8D · 9E · 9F · 9G
+// ============================================================
+
+const SHEET_NAME     = 'Página2';
+const SHEET_EMAIL    = 'email';
+const SHEET_FERIADOS = 'feriados';
+const SHEET_CONTROLE = 'controle';
+
+const ORDEM_DIAS_PLAN = [
+  'Segunda-feira','terça-feira','quarta-feira',
+  'quinta-feira','sexta-feira'
+];
+const LABEL_DIA = {
+  'Segunda-feira':'Segunda','terça-feira':'Terça',
+  'quarta-feira':'Quarta','quinta-feira':'Quinta','sexta-feira':'Sexta'
+};
+const DIA_PARA_DIANUM = {
+  'Segunda-feira':1,'terça-feira':2,'quarta-feira':3,
+  'quinta-feira':4,'sexta-feira':5
+};
+
+const HORARIOS_AULA = {
+  '1':{ inicio:'07:00', fim:'07:50' },
+  '2':{ inicio:'07:50', fim:'08:40' },
+  '3':{ inicio:'08:40', fim:'09:30' },
+  '4':{ inicio:'09:50', fim:'10:40' },
+  '5':{ inicio:'10:40', fim:'11:30' },
+  '6':{ inicio:'13:00', fim:'13:50' },
+  '7':{ inicio:'13:50', fim:'14:40' },
+  '8':{ inicio:'15:00', fim:'15:50' },
+  '9':{ inicio:'15:50', fim:'16:40' }
+};
+
+const COLS_TURMAS = ['6A','7B','8C','8D','9E','9F','9G'];
+
+const TIPOS_ESPECIAIS = [
+  'VIVENCIA','CONEXAO','INTERVALO','ALMOCO',
+  'PRE-MEDIO','PRE MEDIO','IC -','IC-',
+  'GC ','GC,','MU -','MU-',
+  'CLUBE','ARTE QUE CONTA'
+];
+
+const CORES_PROFESSORES = [
+  '#E53935','#D81B60','#8E24AA','#5E35B1','#3949AB','#1E88E5',
+  '#039BE5','#00ACC1','#00897B','#43A047','#7CB342','#C0CA33',
+  '#FDD835','#FFB300','#FB8C00','#F4511E','#795548','#546E7A',
+  '#6D4C41','#00BFA5','#AA00FF','#2962FF','#00C853','#FF6D00'
+];
+
+
+// ════════════════════════════════════════════════════════════
+// WEB APP
+// ════════════════════════════════════════════════════════════
+
+function doGet() {
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('Horário Escolar — EMPMC 2026')
+    .addMetaTag('viewport','width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+
+// ════════════════════════════════════════════════════════════
+// HELPERS
+// ════════════════════════════════════════════════════════════
+
+function _normalizar(str) {
+  return String(str||'').trim().toUpperCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+}
+
+function _capitalize(str) {
+  return String(str||'').toLowerCase()
+    .replace(/(?:^|\s)\S/g, function(c){ return c.toUpperCase(); });
+}
+
+function _parseDataBR(str) {
+  var p = str.split('/');
+  return p.length !== 3 ? null
+    : new Date(parseInt(p[2]), parseInt(p[1])-1, parseInt(p[0]));
+}
+
+function _dateKey(d) {
+  return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+}
+
+function _hexParaColorId(hex) {
+  var MAPA = [
+    {id:'1', r:121,g:134,b:203},{id:'2', r:105,g:192,b:196},
+    {id:'3', r:74, g:163,b:83}, {id:'4', r:246,g:191,b:75},
+    {id:'5', r:231,g:135,b:51},{id:'6', r:228,g:79, b:68},
+    {id:'7', r:213,g:55, b:104},{id:'8', r:145,g:93, b:193},
+    {id:'9', r:59, g:120,b:207},{id:'10',r:51, g:182,b:121},
+    {id:'11',r:81, g:167,b:200}
+  ];
+  var h = hex.replace('#','');
+  var r = parseInt(h.substring(0,2),16),
+      g = parseInt(h.substring(2,4),16),
+      b = parseInt(h.substring(4,6),16);
+  var melhor='1', menor=Infinity;
+  MAPA.forEach(function(c){
+    var d = Math.sqrt(Math.pow(r-c.r,2)+Math.pow(g-c.g,2)+Math.pow(b-c.b,2));
+    if(d < menor){ menor=d; melhor=c.id; }
+  });
+  return melhor;
+}
+
+function _extrairProfSala(celula) {
+  var s = String(celula||'').trim();
+  var m = s.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+  if(m) return { prof:m[1].trim(), sala:m[2].trim() };
+  return { prof:s, sala:'' };
+}
+
+function _eTipoEspecial(valor) {
+  var v = _normalizar(String(valor||'').trim());
+  v = v.replace(/\s*\([^)]*\)/g,'').trim();
+  return TIPOS_ESPECIAIS.some(function(t){
+    var tn = _normalizar(t);
+    return v === tn || v.indexOf(tn) === 0;
+  });
+}
+
+function _getEmailMap() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_EMAIL);
+  if(!sheet){ Logger.log('AVISO: aba "'+SHEET_EMAIL+'" nao encontrada.'); return {}; }
+  var vals  = sheet.getDataRange().getValues(), map = {};
+  var inicio = (String(vals[0][1]).indexOf('@') === -1) ? 1 : 0;
+  for(var i=inicio; i<vals.length; i++){
+    var nome  = String(vals[i][0]||'').trim();
+    var email = String(vals[i][1]||'').trim().toLowerCase();
+    if(!nome || !email || email.indexOf('@') === -1) continue;
+    var chave = _normalizar(nome);
+    map[chave] = email;
+    Logger.log('EmailMap: ['+chave+'] → '+email);
+  }
+  Logger.log('Emails mapeados: '+Object.keys(map).length);
+  return map;
+}
+
+function _buscarEmailProf(chaveProf, emailMap) {
+  if(emailMap[chaveProf]) return emailMap[chaveProf];
+  var keys = Object.keys(emailMap);
+  for(var i=0; i<keys.length; i++){
+    if(chaveProf.indexOf(keys[i]) !== -1) return emailMap[keys[i]];
+  }
+  for(var j=0; j<keys.length; j++){
+    if(keys[j].indexOf(chaveProf) !== -1) return emailMap[keys[j]];
+  }
+  var tokensProf = chaveProf.split(/\s+/);
+  for(var k=0; k<keys.length; k++){
+    var tokensMap = keys[k].split(/\s+/);
+    for(var p=0; p<tokensProf.length; p++){
+      if(tokensProf[p].length < 3) continue;
+      for(var q=0; q<tokensMap.length; q++){
+        if(tokensMap[q].length < 3) continue;
+        if(tokensProf[p] === tokensMap[q]) return emailMap[keys[k]];
+      }
+    }
+  }
+  return null;
+}
+
+function _getFeriados() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_FERIADOS);
+  var set = {};
+  if(!sheet) return set;
+  sheet.getDataRange().getValues().forEach(function(row){
+    var v = row[0], d = null;
+    if(v instanceof Date && !isNaN(v.getTime())) d = v;
+    else d = _parseDataBR(String(v).trim());
+    if(d) set[_dateKey(d)] = true;
+  });
+  return set;
+}
+
+// ── Controle de envios ───────────────────────────────────────
+
+function _getControle() {
+  var ss    = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_CONTROLE);
+  if(!sheet){
+    sheet = ss.insertSheet(SHEET_CONTROLE);
+    sheet.getRange(1,1,1,4).setValues([['Professor','Email','Data Envio','Status']]);
+    sheet.getRange(1,1,1,4)
+      .setBackground('#1a73e8').setFontColor('#ffffff').setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  var vals     = sheet.getDataRange().getValues();
+  var enviados = {};
+  for(var i=1; i<vals.length; i++){
+    var chave  = _normalizar(String(vals[i][0]||'').trim());
+    var status = String(vals[i][3]||'').trim().toUpperCase();
+    if(chave && status === 'OK') enviados[chave] = true;
+  }
+  return enviados;
+}
+
+function _marcarEnviado(nomeOriginal, email) {
+  var ss    = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_CONTROLE);
+  if(!sheet) _getControle();
+  sheet = ss.getSheetByName(SHEET_CONTROLE);
+  var agora = Utilities.formatDate(new Date(),'America/Sao_Paulo','dd/MM/yyyy HH:mm');
+  sheet.appendRow([nomeOriginal, email, agora, 'OK']);
+}
+
+function resetarControle() {
+  var ss    = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_CONTROLE);
+  if(!sheet){ SpreadsheetApp.getUi().alert('Aba "controle" não encontrada.'); return; }
+  var ui  = SpreadsheetApp.getUi();
+  var res = ui.alert(
+    'Resetar controle?',
+    'Isso permitirá reenviar emails para TODOS os professores novamente.\nDeseja continuar?',
+    ui.ButtonSet.YES_NO
+  );
+  if(res !== ui.Button.YES) return;
+  var last = sheet.getLastRow();
+  if(last > 1) sheet.deleteRows(2, last-1);
+  ui.alert('Controle resetado! Próximo envio atingirá todos os professores.');
+}
+
+// ── Evento recorrente (1 chamada API por aula) ───────────────
+
+function _criarEventoRecorrente(titulo, diaNum, horIni, horFim,
+                                 desc, emailConv, corHex,
+                                 dataInicio, dataFim, feriados) {
+  var tz  = 'America/Sao_Paulo';
+  var cur = new Date(dataInicio);
+  while(cur.getDay() !== diaNum) cur.setDate(cur.getDate()+1);
+
+  var pi = horIni.split(':'), pf = horFim.split(':');
+  var dtStart = new Date(cur);
+  dtStart.setHours(parseInt(pi[0]), parseInt(pi[1]), 0, 0);
+  var dtEnd = new Date(cur);
+  dtEnd.setHours(parseInt(pf[0]), parseInt(pf[1]), 0, 0);
+
+  function fmtDT(d){ return Utilities.formatDate(d, tz, "yyyyMMdd'T'HHmmss"); }
+  function fmtD(d) { return Utilities.formatDate(d, tz, 'yyyyMMdd'); }
+
+  var until   = fmtD(dataFim)+'T235959Z';
+  var exdates = [];
+  var scan    = new Date(cur);
+  while(scan <= dataFim){
+    if(feriados[_dateKey(scan)]){
+      var ex = new Date(scan);
+      ex.setHours(parseInt(pi[0]), parseInt(pi[1]), 0, 0);
+      exdates.push(fmtDT(ex));
+    }
+    scan.setDate(scan.getDate()+7);
+  }
+
+  var DIAS_SEMANA = ['SU','MO','TU','WE','TH','FR','SA'];
+  var recurso = {
+    summary:     titulo,
+    description: desc,
+    start:  { dateTime: Utilities.formatDate(dtStart, tz, "yyyy-MM-dd'T'HH:mm:ss"), timeZone:tz },
+    end:    { dateTime: Utilities.formatDate(dtEnd,   tz, "yyyy-MM-dd'T'HH:mm:ss"), timeZone:tz },
+    colorId:   _hexParaColorId(corHex),
+    attendees: [{ email:emailConv }],
+    reminders: { useDefault:true },
+    recurrence: [ 'RRULE:FREQ=WEEKLY;BYDAY='+DIAS_SEMANA[diaNum]+';UNTIL='+until ]
+  };
+  if(exdates.length){
+    recurso.recurrence.push('EXDATE;TZID='+tz+':'+exdates.join(','));
+  }
+  Calendar.Events.insert(recurso, 'primary', { sendUpdates:'all' });
+}
+
+
+// ════════════════════════════════════════════════════════════
+// getDadosHorario
+// ════════════════════════════════════════════════════════════
+
+function getDadosHorario() {
+  try {
+    var ss    = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(SHEET_NAME);
+    if(!sheet) return { erro:'Aba "'+SHEET_NAME+'" nao encontrada.' };
+
+    var data   = sheet.getDataRange().getValues();
+    var header = data[0].map(function(h){ return String(h).trim(); });
+
+    function _findCol(label) {
+      var labelN = _normalizar(label);
+      for(var i=0; i<header.length; i++){
+        if(_normalizar(header[i]) === labelN) return i;
+      }
+      return -1;
+    }
+
+    var idxDia = _findCol('Dia da Semana');
+    var idxHor = _findCol('Horário');
+
+    Logger.log('Cabeçalhos encontrados: '+JSON.stringify(header));
+    Logger.log('idxDia='+idxDia+' | idxHor='+idxHor);
+
+    if(idxDia===-1) return { erro:'Coluna "Dia da Semana" nao encontrada. Cabeçalhos: '+JSON.stringify(header) };
+    if(idxHor===-1) return { erro:'Coluna "Horário" nao encontrada. Cabeçalhos: '+JSON.stringify(header) };
+
+    var idxTurmas = [];
+    COLS_TURMAS.forEach(function(t){
+      var i = _findCol(t);
+      if(i !== -1){
+        idxTurmas.push({ turma:t, idx:i });
+        Logger.log('Turma encontrada: '+t+' → col '+i);
+      } else {
+        Logger.log('TURMA NÃO ENCONTRADA: '+t);
+      }
+    });
+    if(!idxTurmas.length) return { erro:'Nenhuma coluna de turma encontrada. Cabeçalhos: '+JSON.stringify(header) };
+
+    var registros = [], diaAtual = '';
+
+    for(var r=1; r<data.length; r++){
+      var row     = data[r];
+      var diaCell = String(row[idxDia]).trim();
+      if(diaCell) diaAtual = diaCell;
+      var horario = String(row[idxHor]).trim();
+      if(!horario || !diaAtual) continue;
+
+      for(var t=0; t<idxTurmas.length; t++){
+        var raw = String(row[idxTurmas[t].idx]||'').trim();
+        if(!raw) continue;
+
+        var ps   = _extrairProfSala(raw);
+        var prof = ps.prof;
+        var sala = ps.sala;
+
+        if(_eTipoEspecial(prof)){
+          registros.push({
+            dia:diaAtual, horario:horario,
+            turma:idxTurmas[t].turma,
+            professor:_normalizar(prof.split('(')[0].trim()),
+            salaRef:sala, tipo:'especial', textoOriginal:raw
+          });
+        } else {
+          registros.push({
+            dia:diaAtual, horario:horario,
+            turma:idxTurmas[t].turma,
+            professor:prof.toUpperCase(),
+            salaRef:sala, tipo:'regular'
+          });
+        }
+      }
+    }
+
+    var profSet={}, profArr=[], horSet={}, horArr=[], turmaSet={};
+    registros.forEach(function(r){
+      if(r.tipo !== 'especial'){
+        if(!profSet[r.professor]){ profSet[r.professor]=true; profArr.push(r.professor); }
+      }
+      if(!horSet[r.horario]){ horSet[r.horario]=true; horArr.push(r.horario); }
+      turmaSet[r.turma] = true;
+    });
+    profArr.sort(); horArr.sort();
+
+    var turmas = COLS_TURMAS.filter(function(t){ return turmaSet[t]; });
+    var coresProfMap = {};
+    profArr.forEach(function(p,i){
+      coresProfMap[p] = CORES_PROFESSORES[i % CORES_PROFESSORES.length];
+    });
+
+    Logger.log('Registros lidos: '+registros.length);
+    Logger.log('Professores: '+profArr.length+' | Turmas: '+turmas.join(', '));
+
+    return {
+      registros:   registros,
+      professores: profArr,
+      turmas:      turmas,
+      dias:        ORDEM_DIAS_PLAN,
+      labels:      LABEL_DIA,
+      horarios:    horArr,
+      cores:       coresProfMap
+    };
+  } catch(e) {
+    Logger.log('getDadosHorario ERRO: '+e.message);
+    return { erro:e.message };
+  }
+}
+
+
+// ════════════════════════════════════════════════════════════
+// enviarEmailsWeb + enviarEmailsECriarEventos
+// ════════════════════════════════════════════════════════════
+
+function enviarEmailsWeb() {
+  try { return { ok:true, msg:enviarEmailsECriarEventos() }; }
+  catch(e){ return { ok:false, msg:e.message }; }
+}
+
+function enviarEmailsECriarEventos() {
+  var resp = getDadosHorario();
+  if(resp.erro){ Logger.log('Erro: '+resp.erro); return 'Erro: '+resp.erro; }
+
+  var emailMap  = _getEmailMap();
+  var feriados  = _getFeriados();
+  var jaEnviados = _getControle();
+  var INICIO    = new Date(2026, 2,  3);
+  var FIM       = new Date(2026, 6, 10);
+
+  var porProf = {};
+  resp.registros.forEach(function(r){
+    if(r.tipo === 'especial') return;
+    var chave = _normalizar(r.professor);
+    if(!porProf[chave]) porProf[chave] = { nomeOriginal:r.professor, aulas:[] };
+    porProf[chave].aulas.push(r);
+  });
+
+  var enviados=0, pulados=[], semEmail=[], erros=[];
+  var chaves = Object.keys(porProf).sort();
+
+  chaves.forEach(function(chave, idx){
+    var dados      = porProf[chave];
+    var nomeExibir = _capitalize(dados.nomeOriginal);
+    var corHex     = CORES_PROFESSORES[idx % CORES_PROFESSORES.length];
+
+    // ── Pula se já enviado ──────────────────────────────────
+    if(jaEnviados[chave]){
+      Logger.log('['+(idx+1)+'/'+chaves.length+'] PULADO (já enviado): '+chave);
+      pulados.push(dados.nomeOriginal);
+      return;
+    }
+
+    var email = _buscarEmailProf(chave, emailMap);
+    Logger.log('['+(idx+1)+'/'+chaves.length+'] '+chave+
+               ' | cor:'+corHex+' | email:'+(email||'SEM EMAIL'));
+
+    if(!email){ semEmail.push(dados.nomeOriginal); return; }
+
+    var aulas  = dados.aulas;
+    var linhas = [];
+
+    // ── Eventos recorrentes (1 chamada API por aula) ────────
+    aulas.forEach(function(a){
+      var diaNum  = DIA_PARA_DIANUM[a.dia] || 0;
+      var numAula = a.horario.replace(/[°º\s\.]/g,'');
+      var hor     = HORARIOS_AULA[numAula] || { inicio:'--:--', fim:'--:--' };
+      var label   = LABEL_DIA[a.dia] || a.dia;
+      var salaDesc= a.salaRef ? ' | Sala: '+a.salaRef : '';
+
+      linhas.push(label+' | Aula '+a.horario+' | '+hor.inicio+'-'+hor.fim+
+                  ' | Turma: '+a.turma+salaDesc);
+
+      if(!diaNum || hor.inicio === '--:--') return;
+
+      try{
+        _criarEventoRecorrente(
+          'Aula '+a.horario+' — '+a.turma,
+          diaNum, hor.inicio, hor.fim,
+          'Professor: '+nomeExibir+
+          '\nTurma: '+a.turma+
+          (a.salaRef ? '\nSala: '+a.salaRef : '')+
+          '\nDia: '+label+
+          '\nHorário: '+hor.inicio+' - '+hor.fim,
+          email, corHex, INICIO, FIM, feriados
+        );
+      } catch(e){
+        erros.push('Agenda '+dados.nomeOriginal+
+                   ' ('+a.turma+'/'+a.horario+'): '+e.message);
+        Logger.log('Erro Calendar: '+e.message);
+      }
+    });
+
+    // ── Email HTML ──────────────────────────────────────────
+    var linhasHtml = '';
+    aulas.forEach(function(a, i){
+      var numAula = a.horario.replace(/[°º\s\.]/g,'');
+      var hor     = HORARIOS_AULA[numAula] || { inicio:'--:--', fim:'--:--' };
+      var label   = LABEL_DIA[a.dia] || a.dia;
+      var bg      = i % 2 === 0 ? '#f8fafc' : '#ffffff';
+      var corBg   = corHex+'18', corBd = corHex+'55';
+      linhasHtml +=
+        '<tr style="background:'+bg+'">'+
+        '<td style="padding:7px 12px;border-bottom:1px solid #eee;white-space:nowrap">'+label+'</td>'+
+        '<td style="padding:7px 12px;border-bottom:1px solid #eee;text-align:center">'+a.horario+'</td>'+
+        '<td style="padding:7px 12px;border-bottom:1px solid #eee;text-align:center;white-space:nowrap">'+
+          hor.inicio+'&ndash;'+hor.fim+'</td>'+
+        '<td style="padding:7px 12px;border-bottom:1px solid #eee">'+
+          '<span style="background:'+corBg+';color:'+corHex+
+          ';border:1px solid '+corBd+
+          ';display:inline-block;border-radius:4px;padding:2px 8px;font-weight:700;font-size:13px">'+
+          a.turma+'</span>'+
+          (a.salaRef ?
+            '<span style="color:#888;font-size:11px;margin-left:6px">'+a.salaRef+'</span>' : '')+
+        '</td></tr>';
+    });
+
+    var htmlBody =
+      '<div style="font-family:\'Segoe UI\',sans-serif;max-width:640px;margin:0 auto">'+
+      '<div style="background:'+corHex+';color:#fff;padding:20px 24px;border-radius:8px 8px 0 0">'+
+        '<h2 style="margin:0;font-size:18px">&#127981; Horário Escolar &mdash; EMPMC 2026</h2>'+
+        '<p style="margin:4px 0 0;font-size:13px;opacity:0.9">'+nomeExibir+'</p></div>'+
+      '<div style="background:#fff;padding:24px;border:1px solid #e0e0e0;border-top:none">'+
+        '<p style="margin:0 0 8px;font-size:15px">Olá, <strong>'+nomeExibir+'</strong>!</p>'+
+        '<p style="margin:0 0 16px;font-size:14px;color:#555">'+
+          'Segue seu horário para o semestre letivo 2026 (03/03 &ndash; 10/07):</p>'+
+        '<table style="border-collapse:collapse;width:100%;font-size:14px">'+
+          '<thead><tr style="background:'+corHex+';color:#fff">'+
+            '<th style="padding:8px 12px;text-align:left">Dia</th>'+
+            '<th style="padding:8px 12px;text-align:center">Aula</th>'+
+            '<th style="padding:8px 12px;text-align:center">Horário</th>'+
+            '<th style="padding:8px 12px;text-align:left">Turma / Sala</th>'+
+          '</tr></thead><tbody>'+linhasHtml+'</tbody></table>'+
+        '<p style="margin:16px 0 8px;font-size:13px;color:#555">'+
+          '&#128197; Eventos recorrentes adicionados ao Google Agenda. '+
+          'Feriados desconsiderados automaticamente.</p>'+
+        '<p style="margin:0;font-size:13px;color:#555">'+
+          'Dúvidas? Entre em contato com a coordenação.</p></div>'+
+      '<div style="background:#f8f9fa;padding:10px 24px;border:1px solid #e0e0e0;'+
+        'border-top:none;border-radius:0 0 8px 8px;font-size:11px;color:#888">'+
+        'EMPMC — Horário 2026</div></div>';
+
+    try{
+      GmailApp.sendEmail(
+        email,
+        'Seu Horário Escolar — EMPMC 2026',
+        linhas.join('\n'),
+        { htmlBody:htmlBody, name:'EMPMC — Horário 2026' }
+      );
+      enviados++;
+      _marcarEnviado(dados.nomeOriginal, email);
+      Logger.log('Email OK: '+nomeExibir+' <'+email+'> ('+aulas.length+' aulas)');
+    } catch(e){
+      erros.push('Email '+dados.nomeOriginal+': '+e.message);
+    }
+  });
+
+  var resumo =
+    'Emails enviados: '+enviados+'\n'+
+    'Já enviados (pulados): '+pulados.length+
+    (pulados.length ? ' ('+pulados.join(', ')+')' : '')+'\n'+
+    'Sem email: '+semEmail.length+
+    (semEmail.length ? ' ('+semEmail.join(', ')+')' : '')+
+    (erros.length ? '\nErros ('+erros.length+'): '+erros.slice(0,5).join(' | ') : '');
+  Logger.log('=== RESUMO ===\n'+resumo);
+  return resumo;
+}
+
+
+// ════════════════════════════════════════════════════════════
+// DEBUG
+// ════════════════════════════════════════════════════════════
+
+function debugCruzamento() {
+  var map  = _getEmailMap();
+  var resp = getDadosHorario();
+  if(resp.erro){ Logger.log('Erro: '+resp.erro); return; }
+  var profSet = {};
+  resp.registros.forEach(function(r){
+    if(r.tipo !== 'especial') profSet[_normalizar(r.professor)] = r.professor;
+  });
+  Logger.log('=== CRUZAMENTO EMAIL × HORÁRIO ===');
+  Object.keys(profSet).sort().forEach(function(chave){
+    var email = _buscarEmailProf(chave, map);
+    Logger.log((email ? '✓' : '✗')+' ['+chave+'] → '+(email||'SEM EMAIL'));
+  });
+}
+
+function debugCabecalhos() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+  if(!sheet){ Logger.log('ABA NÃO ENCONTRADA: '+SHEET_NAME); return; }
+  sheet.getRange(1,1,4,sheet.getLastColumn()).getValues()
+    .forEach(function(r,i){ Logger.log('Linha '+i+': '+JSON.stringify(r)); });
+}
+
+function diagnosticarPagina() {
+  var ss    = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME);
+  if(!sheet){ Logger.log('ABA NÃO ENCONTRADA: '+SHEET_NAME); return; }
+  var header = sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0];
+  Logger.log('=== CABEÇALHOS ===');
+  header.forEach(function(h,i){
+    Logger.log('Col '+i+': ['+h+'] → norm: ['+_normalizar(String(h))+']');
+  });
+  Logger.log('=== TURMAS ===');
+  COLS_TURMAS.forEach(function(t){
+    var found = header.some(function(h){
+      return _normalizar(String(h).trim()) === _normalizar(t);
+    });
+    Logger.log(t+': '+(found ? '✓ ENCONTRADA' : '✗ NÃO ENCONTRADA'));
+  });
+}
+
+function debugControle() {
+  var jaEnviados = _getControle();
+  var chaves     = Object.keys(jaEnviados);
+  Logger.log('=== CONTROLE DE ENVIOS ('+chaves.length+' registros) ===');
+  chaves.sort().forEach(function(c){
+    Logger.log('✓ '+c);
+  });
+  if(!chaves.length) Logger.log('Nenhum envio registrado ainda.');
+}
+
+
+// ════════════════════════════════════════════════════════════
+// RESETAR CONTROLE
+// ════════════════════════════════════════════════════════════
+
+function resetarControle() {
+  var ss    = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_CONTROLE);
+  if(!sheet){ SpreadsheetApp.getUi().alert('Aba "controle" não encontrada.'); return; }
+  var ui  = SpreadsheetApp.getUi();
+  var res = ui.alert(
+    'Resetar controle?',
+    'Isso permitirá reenviar emails para TODOS os professores novamente.\nDeseja continuar?',
+    ui.ButtonSet.YES_NO
+  );
+  if(res !== ui.Button.YES) return;
+  var last = sheet.getLastRow();
+  if(last > 1) sheet.deleteRows(2, last-1);
+  ui.alert('Controle resetado! Próximo envio atingirá todos os professores.');
+}
+
+
+// ════════════════════════════════════════════════════════════
+// TRIGGERS
+// ════════════════════════════════════════════════════════════
+
+function instalarTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function(t){
+    if(t.getHandlerFunction() === 'enviarEmailsECriarEventos')
+      ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('enviarEmailsECriarEventos')
+    .timeBased().atDate(2027,2,1).atHour(8).create();
+  SpreadsheetApp.getUi().alert('Trigger instalado! Disparo: 01/02/2027 às 08h.');
+}
+
+function instalarTriggerTeste() {
+  ScriptApp.getProjectTriggers().forEach(function(t){
+    if(t.getHandlerFunction() === 'enviarEmailsECriarEventos')
+      ScriptApp.deleteTrigger(t);
+  });
+  var agora = new Date();
+  agora.setMinutes(agora.getMinutes()+5);
+  ScriptApp.newTrigger('enviarEmailsECriarEventos')
+    .timeBased().at(agora).create();
+  SpreadsheetApp.getUi().alert(
+    'Trigger teste! Disparo em: '+
+    Utilities.formatDate(agora,'America/Sao_Paulo','dd/MM/yyyy HH:mm')
+  );
+}
+
+
+// ════════════════════════════════════════════════════════════
+// POPULAR HORÁRIO — cria/recria a Página2
+// Rode UMA VEZ manualmente
+// ════════════════════════════════════════════════════════════
+
+function popularHorario() {
+  var ss    = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME);
+  if(!sheet) sheet = ss.insertSheet(SHEET_NAME);
+  sheet.clearContents();
+
+  var header = ['Dia da Semana','Horário','6A','7B','8C','8D','9E','9F','9G'];
+  sheet.getRange(1,1,1,header.length).setValues([header]);
+  sheet.getRange(1,1,1,header.length)
+    .setBackground('#1a73e8').setFontColor('#ffffff').setFontWeight('bold');
+
+  var dados = [
+    ['Segunda-feira','1°','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1'],
+    ['Segunda-feira','2°','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1'],
+    ['Segunda-feira','3°','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1'],
+    ['Segunda-feira','4°','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2'],
+    ['Segunda-feira','5°','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2'],
+    ['Segunda-feira','6°','HIST MEL (SALA LÉLIA GONZALEZ)','GEO LUCIANA (SALA MARIA FIRMINA DOS REIS)','CIE KÊNCIA (SALA BEYONCÉ)','PORT CAMILA (SALA ESPERANÇA GARCIA)','MAT TATIANA (SALA CLEMENTINA DE JESUS)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','PORT PAULO (SALA ANTONIETA DE BARROS)'],
+    ['Segunda-feira','7°','GEO LUCIANA (SALA MARIA FIRMINA DOS REIS)','CIE KÊNCIA (SALA BEYONCÉ)','HIST MEL (SALA LÉLIA GONZALEZ)','PORT CAMILA (SALA ESPERANÇA GARCIA)','PORT PAULO (SALA ANTONIETA DE BARROS)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','MAT TATIANA (SALA CLEMENTINA DE JESUS)'],
+    ['Segunda-feira','8°','CIE KÊNCIA (SALA BEYONCÉ)','ARTE QUE CONTA (SALA ROSA PARKS)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','HIST MEL (SALA LÉLIA GONZALEZ)','PORT PAULO (SALA ANTONIETA DE BARROS)','PORT CAMILA (SALA ESPERANÇA GARCIA)','MAT TATIANA (SALA CLEMENTINA DE JESUS)'],
+    ['Segunda-feira','9°','ARTE QUE CONTA (SALA ROSA PARKS)','CIE KÊNCIA (SALA BEYONCÉ)','PORT CAMILA (SALA ESPERANÇA GARCIA)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','MAT TATIANA (SALA CLEMENTINA DE JESUS)','GEO LUCIANA (SALA MARIA FIRMINA DOS REIS)','PORT PAULO (SALA ANTONIETA DE BARROS)'],
+    ['terça-feira','1°','EF MÁRCIO (SALA ESPERANÇA GARCIA)','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)','CIE MIRIAM (SALA BEYONCÉ)','CULTURA HIP-HOP (SALA LUCIANA DE SOUZA MATIAS)','MAT JORDAN (SALA MARIELLE FRANCO)','ING WIL (SALA ROSA PARKS)'],
+    ['terça-feira','2°','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3'],
+    ['terça-feira','3°','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3','VIVÊNCIA - TURMA 3'],
+    ['terça-feira','4°','PORT GISELLA (SALA ANTONIETA DE BARROS)','EF MÁRCIO (SALA CLEMENTINA DE JESUS)','CULTURA HIP-HOP (SALA ESPERANÇA GARCIA)','MAT JORDAN (SALA MARIELLE FRANCO)','ING WIL (SALA ROSA PARKS)','CIE MIRIAM (SALA BEYONCÉ)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)'],
+    ['terça-feira','5°','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','PORT GISELLA (SALA ANTONIETA DE BARROS)','MAT JORDAN (SALA MARIELLE FRANCO)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)','CIE MIRIAM (SALA BEYONCÉ)','EF MÁRCIO (SALA ESPERANÇA GARCIA)','CLUBE ESPORTIVO (QUADRA DE FUTSAL)'],
+    ['terça-feira','6°','CIE KÊNCIA (SALA BEYONCÉ)','HIST TALITA (SALA LÉLIA GONZALEZ)','HIST MEL (SALA LÉLIA GONZALEZ)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','PORT PAULO (SALA ANTONIETA DE BARROS)','GEO LUCIANA (SALA MARIA FIRMINA DOS REIS)','MAT TATIANA (SALA CLEMENTINA DE JESUS)'],
+    ['terça-feira','7°','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','HIST TALITA (SALA LÉLIA GONZALEZ)','PORT CAMILA (SALA ESPERANÇA GARCIA)','HIST MEL (SALA LÉLIA GONZALEZ)','PORT PAULO (SALA ANTONIETA DE BARROS)','GEO LUCIANA (SALA MARIA FIRMINA DOS REIS)','MAT TATIANA (SALA CLEMENTINA DE JESUS)'],
+    ['terça-feira','8°','HIST MEL (SALA LÉLIA GONZALEZ)','GEO LUCIANA (SALA MARIA FIRMINA DOS REIS)','CIE KÊNCIA (SALA BEYONCÉ)','PORT CAMILA (SALA ESPERANÇA GARCIA)','MAT TATIANA (SALA CLEMENTINA DE JESUS)','HIST TALITA (SALA LÉLIA GONZALEZ)','PORT PAULO (SALA ANTONIETA DE BARROS)'],
+    ['terça-feira','9°','GEO LUCIANA (SALA MARIA FIRMINA DOS REIS)','CIE KÊNCIA (SALA BEYONCÉ)','PORT CAMILA (SALA ESPERANÇA GARCIA)','HIST MEL (SALA LÉLIA GONZALEZ)','MAT TATIANA (SALA CLEMENTINA DE JESUS)','CLUBE ESPORTIVO (QUADRA DE BASQUETE)','PORT PAULO (SALA ANTONIETA DE BARROS)'],
+    ['quarta-feira','1°','ING WIL (SALA ROSA PARKS)','PORT GISELLA (SALA ANTONIETA DE BARROS)','HIST MEL (SALA LUCIANA DE SOUZA MATIAS)','MAT JORDAN (SALA MARIELLE FRANCO)','CIE MIRIAM (SALA BEYONCÉ)','HIST TALITA (SALA LÉLIA GONZALEZ)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)'],
+    ['quarta-feira','2°','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','HIST TALITA (SALA LÉLIA GONZALEZ)','MAT JORDAN (SALA MARIELLE FRANCO)','ING WIL (SALA ROSA PARKS)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)','EF MÁRCIO (SALA ESPERANÇA GARCIA)','CIE MIRIAM (SALA BEYONCÉ)'],
+    ['quarta-feira','3°','MU - GISELLA E ANA CAROLINA (SALA ANTONIETA DE BARROS)','MU - MÁRCIO E DÊNIS (SALA ESPERANÇA GARCIA)','MU - WIL E BRUNA (SALA ROSA PARKS)','MU - MIRIAM, TUZ E BELUKA (SALA BEYONCÉ)','MU - ADRIANA E ROXINHA (SALA MARIA FIRMINA DOS REIS)','MU - JORDAN E EDUARDO (SALA MARIELLE FRANCO)','MU - MEL, LUIZ E ALEX (SALA LÉLIA GONZALEZ)'],
+    ['quarta-feira','4°','PORT GISELLA (SALA ANTONIETA DE BARROS)','ING WIL (SALA ROSA PARKS)','CULTURA HIP-HOP (SALA ESPERANÇA GARCIA)','CIE MIRIAM (SALA BEYONCÉ)','EF MÁRCIO (SALA CLEMENTINA DE JESUS)','MAT JORDAN (SALA MARIELLE FRANCO)','HIST TALITA (SALA LÉLIA GONZALEZ)'],
+    ['quarta-feira','5°','HIST MEL (SALA LUCIANA DE SOUZA MATIAS)','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)','MAT JORDAN (SALA MARIELLE FRANCO)','HIST TALITA (SALA LÉLIA GONZALEZ)','ING WIL (SALA ROSA PARKS)','EF MÁRCIO (SALA ESPERANÇA GARCIA)'],
+    ['quarta-feira','6°','GC MEL, ARTHUR E ANA CAROLINA (SALA LÉLIA GONZALEZ)','GC LUCIANA, DÊNCIS E EDUARDO (SALA MARIA FIRMINA DOS REIS)','GC KÊNCIA, ALEX, LUIZ E ROXINHA (SALA BEYONCÉ)','GC TATIANA, BELUKA E BRUNA (SALA CLEMENTINA DE JESUS)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','PORT CAMILA (SALA ESPERANÇA GARCIA)','PORT PAULO (SALA ANTONIETA DE BARROS)'],
+    ['quarta-feira','7°','GC MEL, ARTHUR E ANA CAROLINA (SALA LÉLIA GONZALEZ)','GC LUCIANA, DÊNCIS E EDUARDO (SALA MARIA FIRMINA DOS REIS)','GC KÊNCIA, ALEX, LUIZ E ROXINHA (SALA BEYONCÉ)','GC TATIANA, BELUKA E BRUNA (SALA CLEMENTINA DE JESUS)','PORT PAULO (SALA ANTONIETA DE BARROS)','PORT CAMILA (SALA ESPERANÇA GARCIA)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)'],
+    ['quarta-feira','8°','ARTE QUE CONTA (SALA ROSA PARKS)','GEO LUCIANA (SALA MARIA FIRMINA DOS REIS)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','PORT CAMILA (SALA ESPERANÇA GARCIA)','PRÉ-MÉDIO TATIANA','PRÉ-MÉDIO KÊNCIA','PRÉ-MÉDIO PAULO'],
+    ['quarta-feira','9°','GEO LUCIANA (SALA MARIA FIRMINA DOS REIS)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','PORT CAMILA (SALA ESPERANÇA GARCIA)','CLUBE FOTOGRAFIA (SALA ROSA PARKS)','PRÉ-MÉDIO TATIANA','PRÉ-MÉDIO KÊNCIA','PRÉ-MÉDIO PAULO'],
+    ['quinta-feira','1°','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','PORT GISELLA (SALA ANTONIETA DE BARROS)','ING WIL (SALA ROSA PARKS)','EF MÁRCIO (SALA ESPERANÇA GARCIA)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)','MAT JORDAN (SALA MARIELLE FRANCO)','CLUBE ESPORTIVO (QUADRA DE FUTSAL)'],
+    ['quinta-feira','2°','CONEXÃO','CONEXÃO','CONEXÃO','CONEXÃO','CONEXÃO','CONEXÃO','CONEXÃO'],
+    ['quinta-feira','3°','CONEXÃO','CONEXÃO','CONEXÃO','CONEXÃO','CONEXÃO','CONEXÃO','CONEXÃO'],
+    ['quinta-feira','4°','PORT GISELLA (SALA ANTONIETA DE BARROS)','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)','MAT JORDAN (SALA MARIELLE FRANCO)','EF MÁRCIO (SALA ESPERANÇA GARCIA)','CIE MIRIAM (SALA BEYONCÉ)','ING WIL (SALA ROSA PARKS)'],
+    ['quinta-feira','5°','ING WIL (SALA ROSA PARKS)','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','MAT JORDAN (SALA MARIELLE FRANCO)','EF MÁRCIO (SALA ESPERANÇA GARCIA)','CULTURA HIP-HOP (SALA LUCIANA DE SOUZA MATIAS)','CLUBE ESPORTIVO (QUADRA DE FUTSAL)','CIE MIRIAM (SALA BEYONCÉ)'],
+    ['quinta-feira','6°','CIE KÊNCIA (SALA BEYONCÉ)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','PORT CAMILA (SALA ESPERANÇA GARCIA)','CLUBE FOTOGRAFIA (SALA ROSA PARKS)','PRÉ-MÉDIO TALITA','PRÉ-MÉDIO PAULO','PRÉ-MÉDIO TATIANA'],
+    ['quinta-feira','7°','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','ARTE QUE CONTA (SALA ROSA PARKS)','CIE KÊNCIA (SALA BEYONCÉ)','PORT CAMILA (SALA ESPERANÇA GARCIA)','PRÉ-MÉDIO TALITA','PRÉ-MÉDIO PAULO','PRÉ-MÉDIO TATIANA'],
+    ['quinta-feira','8°','IC - PAULO, ANA E ARTHUR (SALA ANTONIETA DE BARROS)','IC - LUCIANA, BELUKA E LUIZ (SALA MARIA FIRMINA DOS REIS)','IC - TALITA, ROXINHA E ALEX (SALA LÉLIA GONZALEZ)','IC - KÊNCIA, BRUNA, DÊNCIS E EDUARDO (SALA BEYONCÉ)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)','PORT CAMILA (SALA ESPERANÇA GARCIA)','MAT TATIANA (SALA CLEMENTINA DE JESUS)'],
+    ['quinta-feira','9°','IC - PAULO, ANA E ARTHUR (SALA ANTONIETA DE BARROS)','IC - LUCIANA, BELUKA E LUIZ (SALA MARIA FIRMINA DOS REIS)','IC - TALITA, ROXINHA E ALEX (SALA LÉLIA GONZALEZ)','IC - KÊNCIA, BRUNA, DÊNCIS E EDUARDO (SALA BEYONCÉ)','MAT TATIANA (SALA CLEMENTINA DE JESUS)','PORT CAMILA (SALA ESPERANÇA GARCIA)','ARTE VICENTE (SALA LUCIANA DE SOUZA MATIAS)'],
+    ['sexta-feira','1°','EF MÁRCIO (SALA ESPERANÇA GARCIA)','PORT GISELLA (SALA ANTONIETA DE BARROS)','MAT JORDAN (SALA MARIELLE FRANCO)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)','CIE MIRIAM (SALA BEYONCÉ)','ING WIL (SALA ROSA PARKS)','HIST TALITA (SALA LÉLIA GONZALEZ)'],
+    ['sexta-feira','2°','PORT GISELLA (SALA ANTONIETA DE BARROS)','ING WIL (SALA ROSA PARKS)','EF MÁRCIO (SALA ESPERANÇA GARCIA)','CIE MIRIAM (SALA BEYONCÉ)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)','MAT JORDAN (SALA MARIELLE FRANCO)','HIST TALITA (SALA LÉLIA GONZALEZ)'],
+    ['sexta-feira','3°','PORT GISELLA (SALA ANTONIETA DE BARROS)','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','ING WIL (SALA ROSA PARKS)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)','HIST TALITA (SALA LÉLIA GONZALEZ)','MAT JORDAN (SALA MARIELLE FRANCO)','EF MÁRCIO (SALA ESPERANÇA GARCIA)'],
+    ['sexta-feira','4°','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','EF MÁRCIO (SALA ESPERANÇA GARCIA)','MAT JORDAN (SALA MARIELLE FRANCO)','ING WIL (SALA ROSA PARKS)','HIST TALITA (SALA LÉLIA GONZALEZ)','CIE MIRIAM (SALA BEYONCÉ)','GEO ADRIANA (SALA MARIA FIRMINA DOS REIS)'],
+    ['sexta-feira','5°','MAT ILÍADA (SALA CLEMENTINA DE JESUS)','PORT GISELLA (SALA ANTONIETA DE BARROS)','EF MÁRCIO (SALA ESPERANÇA GARCIA)','MAT JORDAN (SALA MARIELLE FRANCO)','ING WIL (SALA ROSA PARKS)','HIST TALITA (SALA LÉLIA GONZALEZ)','CIE MIRIAM (SALA BEYONCÉ)'],
+    ['sexta-feira','6°','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1'],
+    ['sexta-feira','7°','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1','VIVÊNCIA - TURMA 1'],
+    ['sexta-feira','8°','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2'],
+    ['sexta-feira','9°','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2','VIVÊNCIA - TURMA 2']
+  ];
+
+  sheet.getRange(2,1,dados.length,header.length).setValues(dados);
+  for(var i=0; i<dados.length; i++){
+    sheet.getRange(i+2,1,1,header.length)
+      .setBackground(i%2===0 ? '#ffffff' : '#f8fafc');
+  }
+  sheet.autoResizeColumns(1,header.length);
+  SpreadsheetApp.getUi().alert(
+    'Página2 criada com sucesso!\n'+
+    dados.length+' linhas — Turmas: '+COLS_TURMAS.join(', ')+'\n\n'+
+    'EMPMC — Horário 2026'
+  );
+}
+
+
+// ════════════════════════════════════════════════════════════
+// POPULAR FERIADOS
+// ════════════════════════════════════════════════════════════
+
+function popularFeriados() {
+  var ss    = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_FERIADOS);
+  if(!sheet) sheet = ss.insertSheet(SHEET_FERIADOS);
+  sheet.clearContents();
+  sheet.getRange(1,1).setValue('Data');
+  sheet.getRange(1,2).setValue('Descrição');
+  var lista = [
+    ['01/01/2026','Confraternização Universal'],['20/01/2026','São Sebastião'],
+    ['03/03/2026','Carnaval'],['04/03/2026','Quarta de Cinzas'],
+    ['03/04/2026','Sexta-Feira Santa'],['21/04/2026','Tiradentes'],
+    ['01/05/2026','Dia do Trabalho'],['04/06/2026','Corpus Christi'],
+    ['07/09/2026','Independência'],['12/10/2026','Nossa Sra. Aparecida'],
+    ['02/11/2026','Finados'],['15/11/2026','Proclamação da República'],
+    ['20/11/2026','Consciência Negra'],['25/12/2026','Natal'],
+    ['01/01/2027','Confraternização Universal'],['16/02/2027','Carnaval'],
+    ['17/02/2027','Quarta de Cinzas'],['26/03/2027','Sexta-Feira Santa'],
+    ['21/04/2027','Tiradentes'],['01/05/2027','Dia do Trabalho'],
+    ['27/05/2027','Corpus Christi'],['07/09/2027','Independência'],
+    ['12/10/2027','Nossa Sra. Aparecida'],['02/11/2027','Finados'],
+    ['15/11/2027','Proclamação da República'],['20/11/2027','Consciência Negra'],
+    ['25/12/2027','Natal']
+  ];
+  var linhas = lista.map(function(f){
+    var p = f[0].split('/');
+    return [new Date(parseInt(p[2]),parseInt(p[1])-1,parseInt(p[0])),f[1]];
+  });
+  sheet.getRange(2,1,linhas.length,2).setValues(linhas);
+  sheet.getRange(2,1,linhas.length,1).setNumberFormat('dd/MM/yyyy');
+  sheet.autoResizeColumns(1,2);
+  SpreadsheetApp.getUi().alert('Feriados inseridos: '+linhas.length+' datas.');
+}
+
+function testarCalendar() {
+  try {
+    var tz  = 'America/Sao_Paulo';
+    var ini = new Date(2026, 2, 9, 8, 0, 0);  // 09/03/2026 08:00
+    var fim = new Date(2026, 2, 9, 8, 50, 0); // 09/03/2026 08:50
+
+    var evento = Calendar.Events.insert({
+      summary:     'TESTE — EMPMC 2026',
+      description: 'Teste de criação de evento recorrente.',
+      start: { dateTime: Utilities.formatDate(ini, tz, "yyyy-MM-dd'T'HH:mm:ss"), timeZone: tz },
+      end:   { dateTime: Utilities.formatDate(fim, tz, "yyyy-MM-dd'T'HH:mm:ss"), timeZone: tz },
+      recurrence: [ 'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20260710T235959Z' ]
+    }, 'primary');
+
+    Logger.log('✓ Evento criado com sucesso! ID: ' + evento.id);
+    SpreadsheetApp.getUi().alert('✓ Calendar funcionando!\nEvento ID: ' + evento.id);
+  } catch(e) {
+    Logger.log('✗ Erro Calendar: ' + e.message);
+    SpreadsheetApp.getUi().alert('✗ Erro:\n' + e.message);
+  }
+}
+
+function criarApenasEventos() {
+  var resp = getDadosHorario();
+  if(resp.erro){ Logger.log('Erro: '+resp.erro); return; }
+
+  var emailMap  = _getEmailMap();
+  var feriados  = _getFeriados();
+  var INICIO    = new Date(2026, 2,  3);
+  var FIM       = new Date(2026, 6, 10);
+
+  var porProf = {};
+  resp.registros.forEach(function(r){
+    if(r.tipo === 'especial') return;
+    var chave = _normalizar(r.professor);
+    if(!porProf[chave]) porProf[chave] = { nomeOriginal:r.professor, aulas:[] };
+    porProf[chave].aulas.push(r);
+  });
+
+  var criados=0, semEmail=[], erros=[];
+  var chaves = Object.keys(porProf).sort();
+
+  chaves.forEach(function(chave, idx){
+    var dados  = porProf[chave];
+    var email  = _buscarEmailProf(chave, emailMap);
+
+    Logger.log('['+(idx+1)+'/'+chaves.length+'] '+chave+
+               ' | email:'+(email||'SEM EMAIL'));
+
+    if(!email){ semEmail.push(dados.nomeOriginal); return; }
+
+    dados.aulas.forEach(function(a){
+      var diaNum  = DIA_PARA_DIANUM[a.dia] || 0;
+      var numAula = a.horario.replace(/[°º\s\.]/g,'');
+      var hor     = HORARIOS_AULA[numAula] || { inicio:'--:--', fim:'--:--' };
+      var label   = LABEL_DIA[a.dia] || a.dia;
+      if(!diaNum || hor.inicio === '--:--') return;
+      try{
+        _criarEventoRecorrente(
+          'Aula '+a.horario+' — '+a.turma,
+          diaNum, hor.inicio, hor.fim,
+          'Professor: '+_capitalize(dados.nomeOriginal)+
+          '\nTurma: '+a.turma+
+          (a.salaRef?'\nSala: '+a.salaRef:'')+
+          '\nDia: '+label+'\nHorário: '+hor.inicio+' - '+hor.fim,
+          email,
+          CORES_PROFESSORES[idx % CORES_PROFESSORES.length],
+          INICIO, FIM, feriados
+        );
+        criados++;
+      } catch(e){
+        erros.push(dados.nomeOriginal+' ('+a.turma+'/'+a.horario+'): '+e.message);
+        Logger.log('✗ Erro: '+e.message);
+      }
+    });
+  });
+
+  var resumo = 'Eventos criados: '+criados+
+    '\nSem email: '+semEmail.length+
+    (erros.length ? '\nErros ('+erros.length+'): '+erros.slice(0,5).join(' | ') : '');
+  Logger.log('=== RESUMO ===\n'+resumo);
+  SpreadsheetApp.getUi().alert(resumo);
+}
+

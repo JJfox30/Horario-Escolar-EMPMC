@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Horário Escolar — EMPMC 2026</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --primary:      #1a73e8;
+      --primary-dark: #1558b0;
+      --bg:           #f0f4f8;
+      --card:         #ffffff;
+      --border:       #d0d7de;
+      --border-light: #eef0f3;
+      --text:         #1f2937;
+      --text-muted:   #6b7280;
+      --highlight:    #fef9c3;
+      --shadow:       0 0.125rem 0.5rem rgba(0,0,0,0.08);
+      --radius:       0.625rem;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 1.25rem;
+      font-size: 1rem;
+    }
+
+    /* ════ HEADER ════ */
+    header {
+      background: var(--primary);
+      color: #fff;
+      border-radius: var(--radius);
+      padding: 1rem 1.25rem;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      box-shadow: var(--shadow);
+      flex-wrap: wrap;
+    }
+    .header-left { display: flex; align-items: center; gap: 0.625rem; }
+    .header-left .icon { font-size: 1.75rem; line-height: 1; }
+    header h1   { font-size: 1.25rem; font-weight: 700; }
+    .header-sub { font-size: 0.75rem; opacity: 0.8; margin-top: 0.1rem; }
+    .btn-print {
+      display: flex; align-items: center; gap: 0.4rem;
+      padding: 0.5rem 1rem;
+      background: rgba(255,255,255,0.15);
+      color: #fff;
+      border: 1.5px solid rgba(255,255,255,0.4);
+      border-radius: 0.5rem;
+      font-size: 0.85rem; font-weight: 600;
+      cursor: pointer; transition: background 0.2s; white-space: nowrap;
+    }
+    .btn-print:hover { background: rgba(255,255,255,0.28); }
+
+    /* ════ FILTROS CARD ════ */
+    .filtros-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.875rem;
+      box-shadow: var(--shadow);
+    }
+    .filtros-topo {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: flex-end;
+    }
+    .filtros-acoes {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 0.75rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--border-light);
+    }
+    .badge-ativos {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      flex: 1;
+    }
+    .badge-ativos strong { color: var(--primary); }
+
+    /* ════ DROPDOWN MULTI-CHECK ════ */
+    .filtro-grupo { position: relative; min-width: 10rem; flex: 1; }
+    .filtro-grupo label {
+      display: block;
+      font-size: 0.7rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 0.3rem;
+    }
+
+    .dropdown-btn {
+      width: 100%;
+      padding: 0.5rem 2rem 0.5rem 0.7rem;
+      border: 1.5px solid var(--border);
+      border-radius: 0.45rem;
+      font-size: 0.875rem;
+      background: #fff;
+      color: var(--text);
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.2s;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      position: relative;
+    }
+    .dropdown-btn::after {
+      content: '▾';
+      position: absolute;
+      right: 0.6rem; top: 50%;
+      transform: translateY(-50%);
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+    .dropdown-btn.ativo { border-color: var(--primary); color: var(--primary); font-weight: 600; }
+    .dropdown-btn:focus { outline: none; border-color: var(--primary); }
+
+    .dropdown-painel {
+      display: none;
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      min-width: 100%;
+      max-width: 22rem;
+      background: #fff;
+      border: 1.5px solid var(--border);
+      border-radius: 0.5rem;
+      box-shadow: 0 0.5rem 1.5rem rgba(0,0,0,0.13);
+      z-index: 999;
+      overflow: hidden;
+    }
+    .dropdown-painel.aberto { display: block; }
+
+    .dp-search {
+      padding: 0.5rem 0.7rem;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .dp-search input {
+      width: 100%;
+      padding: 0.35rem 0.6rem;
+      border: 1px solid var(--border);
+      border-radius: 0.35rem;
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+    .dp-search input:focus { outline: none; border-color: var(--primary); }
+
+    .dp-acoes {
+      display: flex; gap: 0.4rem;
+      padding: 0.4rem 0.7rem;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .dp-acoes button {
+      flex: 1;
+      padding: 0.25rem 0.5rem;
+      font-size: 0.72rem; font-weight: 600;
+      border-radius: 0.3rem;
+      cursor: pointer; transition: all 0.15s;
+      border: 1px solid var(--border);
+      background: #f9fafb; color: var(--text-muted);
+    }
+    .dp-acoes button:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
+
+    .dp-lista {
+      max-height: 14rem;
+      overflow-y: auto;
+      padding: 0.3rem 0;
+    }
+    .dp-item {
+      display: flex; align-items: center; gap: 0.5rem;
+      padding: 0.4rem 0.75rem;
+      cursor: pointer;
+      transition: background 0.12s;
+      font-size: 0.83rem;
+      user-select: none;
+    }
+    .dp-item:hover { background: #f0f7ff; }
+    .dp-item input[type="checkbox"] {
+      width: 0.9rem; height: 0.9rem;
+      accent-color: var(--primary);
+      cursor: pointer; flex-shrink: 0;
+    }
+    .dp-item .dot {
+      width: 0.65rem; height: 0.65rem;
+      border-radius: 50%; flex-shrink: 0;
+    }
+    .dp-item span { flex: 1; }
+    .dp-vazio { padding: 0.75rem; text-align: center; font-size: 0.8rem; color: var(--text-muted); }
+
+    /* ════ BOTÕES FILTRO ════ */
+    .btn-limpar {
+      padding: 0.5rem 1rem;
+      background: transparent;
+      border: 1.5px solid var(--border);
+      border-radius: 0.45rem;
+      font-size: 0.875rem; color: var(--text-muted);
+      cursor: pointer; transition: all 0.2s; white-space: nowrap;
+    }
+    .btn-limpar:hover { border-color: var(--primary); color: var(--primary); }
+    .btn-filtrar {
+      padding: 0.5rem 1.125rem;
+      background: var(--primary); color: #fff;
+      border: none; border-radius: 0.45rem;
+      font-size: 0.875rem; font-weight: 600;
+      cursor: pointer; transition: background 0.2s; white-space: nowrap;
+    }
+    .btn-filtrar:hover { background: var(--primary-dark); }
+
+    /* ════ LEGENDA ════ */
+    .legenda-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 0.875rem 1.25rem;
+      margin-bottom: 0.875rem;
+      box-shadow: var(--shadow);
+    }
+    .legenda-titulo {
+      font-size: 0.7rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--text-muted); margin-bottom: 0.6rem;
+    }
+    .legenda-grid { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .legenda-item {
+      display: flex; align-items: center; gap: 0.35rem;
+      padding: 0.2rem 0.6rem 0.2rem 0.35rem;
+      border-radius: 2rem;
+      font-size: 0.72rem; font-weight: 600;
+      border: 1px solid transparent; white-space: nowrap;
+      cursor: pointer; transition: opacity 0.15s;
+    }
+    .legenda-item:hover { opacity: 0.75; }
+    .legenda-item.inativo { opacity: 0.25; }
+    .legenda-dot { width: 0.65rem; height: 0.65rem; border-radius: 50%; flex-shrink: 0; }
+
+    /* ════ EMAIL CARD ════ */
+    .email-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 0.875rem 1.25rem;
+      margin-bottom: 1rem;
+      box-shadow: var(--shadow);
+      display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+    }
+    .email-card-info { flex: 1; min-width: 12rem; }
+    .email-card-info .label {
+      font-size: 0.7rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--text-muted); margin-bottom: 0.2rem;
+    }
+    .email-card-info .desc { font-size: 0.85rem; color: #374151; }
+    .btn-email {
+      display: flex; align-items: center; gap: 0.45rem;
+      padding: 0.6rem 1.25rem;
+      background: var(--primary); color: #fff;
+      border: none; border-radius: 0.5rem;
+      font-size: 0.875rem; font-weight: 600;
+      cursor: pointer; transition: background 0.2s; white-space: nowrap;
+    }
+    .btn-email:hover:not(:disabled) { background: var(--primary-dark); }
+    .btn-email:disabled { background: #9ca3af; cursor: not-allowed; }
+    .email-status {
+      font-size: 0.82rem; color: var(--text-muted);
+      min-width: 11rem; display: flex; align-items: center;
+      gap: 0.35rem; flex-wrap: wrap;
+    }
+    .email-status.ok   { color: #15803d; }
+    .email-status.erro { color: #dc2626; }
+    .email-status.wait { color: #d97706; }
+
+    /* ════ RESULTADO ════ */
+    .resultado-info {
+      font-size: 0.82rem; color: var(--text-muted);
+      margin-bottom: 0.75rem; padding-left: 0.25rem;
+    }
+    .resultado-info strong { color: var(--primary); }
+
+    /* ════ TABELA ════ */
+    .tabela-wrapper {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    thead tr { background: var(--primary); color: #fff; }
+    thead th {
+      padding: 0.7rem 0.875rem;
+      text-align: left; font-weight: 600;
+      white-space: nowrap; cursor: pointer;
+      user-select: none; transition: background 0.15s;
+    }
+    thead th:hover { background: var(--primary-dark); }
+    thead th.sort-asc, thead th.sort-desc { background: var(--primary-dark); }
+    .sort-icon { margin-left: 0.35rem; font-size: 0.65rem; opacity: 0.5; }
+    thead th.sort-asc .sort-icon,
+    thead th.sort-desc .sort-icon { opacity: 1; }
+
+    td.cel-dia {
+      width: 2rem; min-width: 2rem; max-width: 2rem;
+      font-weight: 700; font-size: 0.68rem;
+      text-align: center; vertical-align: middle;
+      padding: 0.4rem 0;
+      border-right: 2px solid rgba(255,255,255,0.25);
+      border-bottom: 1px solid rgba(255,255,255,0.15);
+      letter-spacing: 0.06em;
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      transform: rotate(180deg);
+      white-space: nowrap;
+    }
+    td.cel-dia.dia-0 { background: #1a73e8; color: #fff; }
+    td.cel-dia.dia-1 { background: #0f9d58; color: #fff; }
+    td.cel-dia.dia-2 { background: #e67e00; color: #fff; }
+    td.cel-dia.dia-3 { background: #7b1fa2; color: #fff; }
+    td.cel-dia.dia-4 { background: #c62828; color: #fff; }
+
+    tr.inicio-grupo td { border-top: 2px solid #d0d7de; }
+
+    td.cel-horario {
+      width: 3rem; min-width: 3rem;
+      font-weight: 700; font-size: 0.78rem;
+      color: #15803d; background: #f0fdf4;
+      text-align: center; padding: 0.5rem 0.4rem;
+      white-space: nowrap;
+      border-right: 1px solid var(--border-light);
+      border-bottom: 1px solid var(--border-light);
+    }
+    td.cel-turma {
+      padding: 0.4rem 0.5rem;
+      border-bottom: 1px solid var(--border-light);
+      border-right: 1px solid #f3f4f6;
+      text-align: center; vertical-align: middle;
+      min-width: 5rem;
+    }
+    td.cel-turma span {
+      display: inline-block; border-radius: 0.25rem;
+      padding: 0.15rem 0.45rem;
+      font-size: 0.73rem; font-weight: 700;
+    }
+    td.cel-turma span.vazio  { background: transparent; color: #ccc; font-size: 0.68rem; font-weight: 400; }
+    td.cel-turma span.acep   { background: #fce7f3; color: #9d174d; border: 1px solid #f9a8d4; }
+    td.cel-turma span.subst  { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+
+    tbody tr:hover td             { background: var(--highlight); }
+    tbody tr:hover td.cel-dia     { filter: brightness(1.15); }
+    tbody tr:hover td.cel-horario { background: #dcfce7; }
+
+    /* ════ EMPTY / LOADING ════ */
+    .empty-state { text-align: center; padding: 3rem 1rem; color: var(--text-muted); }
+    .empty-state .icon { font-size: 2.5rem; margin-bottom: 0.5rem; }
+    .loading { text-align: center; padding: 3rem; color: var(--text-muted); }
+    .spinner {
+      width: 2.25rem; height: 2.25rem;
+      border: 0.25rem solid #e5e7eb;
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 1rem;
+    }
+    .spin-inline {
+      display: inline-block; width: 0.875rem; height: 0.875rem;
+      border: 2px solid #e5e7eb; border-top-color: var(--primary);
+      border-radius: 50%; animation: spin 0.7s linear infinite; flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ════ IMPRESSÃO ════ */
+    @media print {
+      body { background: #fff; padding: 0; font-size: 0.75rem; }
+      header { background: #1a73e8 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; border-radius: 0; margin-bottom: 0.5rem; }
+      .filtros-card, .email-card, .legenda-card, .btn-print, .resultado-info { display: none !important; }
+      .tabela-wrapper { box-shadow: none; border-radius: 0; }
+      thead tr { background: #1a73e8 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      td.cel-dia, td.cel-turma span { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      tbody tr:hover td { background: transparent; }
+    }
+
+    /* ════ MOBILE ════ */
+    @media (max-width: 44rem) {
+      body { padding: 0.625rem; }
+      .filtros-topo { flex-direction: column; }
+      .filtro-grupo { min-width: 100%; }
+      .email-card { flex-direction: column; align-items: flex-start; }
+      thead th, tbody td { padding: 0.375rem 0.4rem; font-size: 0.72rem; }
+      td.cel-turma { min-width: 4rem; }
+      header h1 { font-size: 1.1rem; }
+      .dropdown-painel { max-width: 100vw; }
+    }
+    @media (max-width: 30rem) {
+      .header-sub     { display: none; }
+      .btn-print span { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ════ HEADER ════ -->
+<header>
+  <div class="header-left">
+    <span class="icon">&#127981;</span>
+    <div>
+      <h1>Hor&#225;rio Escolar</h1>
+      <div class="header-sub">EMPMC 2026</div>
+    </div>
+  </div>
+  <button class="btn-print" onclick="window.print()">&#128438; <span>Imprimir</span></button>
+</header>
+
+<!-- ════ FILTROS ════ -->
+<div class="filtros-card">
+  <div class="filtros-topo">
+
+    <div class="filtro-grupo" id="fg-dia">
+      <label>&#128197; Dia da Semana</label>
+      <button class="dropdown-btn" id="btn-dia" onclick="toggleDropdown('dia')">Todos os dias</button>
+      <div class="dropdown-painel" id="dp-dia">
+        <div class="dp-acoes">
+          <button onclick="marcarTodos('dia')">&#10003; Todos</button>
+          <button onclick="desmarcarTodos('dia')">&#10007; Nenhum</button>
+        </div>
+        <div class="dp-lista" id="lista-dia"></div>
+      </div>
+    </div>
+
+    <div class="filtro-grupo" id="fg-horario">
+      <label>&#128336; Hor&#225;rio</label>
+      <button class="dropdown-btn" id="btn-horario" onclick="toggleDropdown('horario')">Todos os hor&#225;rios</button>
+      <div class="dropdown-painel" id="dp-horario">
+        <div class="dp-acoes">
+          <button onclick="marcarTodos('horario')">&#10003; Todos</button>
+          <button onclick="desmarcarTodos('horario')">&#10007; Nenhum</button>
+        </div>
+        <div class="dp-lista" id="lista-horario"></div>
+      </div>
+    </div>
+
+    <div class="filtro-grupo" id="fg-turma">
+      <label>&#127979; Turma</label>
+      <button class="dropdown-btn" id="btn-turma" onclick="toggleDropdown('turma')">Todas as turmas</button>
+      <div class="dropdown-painel" id="dp-turma">
+        <div class="dp-acoes">
+          <button onclick="marcarTodos('turma')">&#10003; Todos</button>
+          <button onclick="desmarcarTodos('turma')">&#10007; Nenhum</button>
+        </div>
+        <div class="dp-lista" id="lista-turma"></div>
+      </div>
+    </div>
+
+    <div class="filtro-grupo" id="fg-professor">
+      <label>&#128100; Professor</label>
+      <button class="dropdown-btn" id="btn-professor" onclick="toggleDropdown('professor')">Todos os professores</button>
+      <div class="dropdown-painel" id="dp-professor">
+        <div class="dp-search">
+          <input type="text" id="search-professor" placeholder="&#128269; Buscar professor..." oninput="filtrarLista('professor')"/>
+        </div>
+        <div class="dp-acoes">
+          <button onclick="marcarTodos('professor')">&#10003; Todos</button>
+          <button onclick="desmarcarTodos('professor')">&#10007; Nenhum</button>
+        </div>
+        <div class="dp-lista" id="lista-professor"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="filtros-acoes">
+    <div class="badge-ativos" id="badgeAtivos">Nenhum filtro ativo</div>
+    <button class="btn-limpar" onclick="limparFiltros()">&#10005; Limpar tudo</button>
+    <button class="btn-filtrar" onclick="filtrar()">&#128269; Aplicar</button>
+  </div>
+</div>
+
+<!-- ════ LEGENDA ════ -->
+<div class="legenda-card" id="legendaCard" style="display:none">
+  <div class="legenda-titulo">&#127912; Professores — clique para filtrar</div>
+  <div class="legenda-grid" id="legendaGrid"></div>
+</div>
+
+<!-- ════ EMAIL CARD ════ -->
+<div class="email-card">
+  <div class="email-card-info">
+    <div class="label">&#128231; Notifica&#231;&#245;es</div>
+    <div class="desc">Envia email formatado + cria eventos no Google Agenda para cada professor, descontando feriados automaticamente.</div>
+  </div>
+  <button class="btn-email" id="btnEmail" onclick="dispararEmails()">&#128231; Enviar Emails + Agenda</button>
+  <div class="email-status" id="emailStatus"></div>
+</div>
+
+<!-- ════ INFO RESULTADO ════ -->
+<div class="resultado-info" id="resultadoInfo"></div>
+
+<!-- ════ TABELA ════ -->
+<div class="tabela-wrapper" id="tabelaWrapper">
+  <div class="loading"><div class="spinner"></div>Carregando hor&#225;rios...</div>
+</div>
+
+<script>
+  // ════ ESTADO GLOBAL ════
+  var DADOS_ORIGINAIS = [];
+  var TODAS_TURMAS    = [];
+  var CORES_PROF      = {};
+
+  var ORDEM_DIAS = [
+    'Segunda-feira','ter\u00e7a-feira','quarta-feira','quinta-feira','sexta-feira'
+  ];
+  var LABEL_DIA = {
+    'Segunda-feira':'Segunda','ter\u00e7a-feira':'Ter\u00e7a',
+    'quarta-feira':'Quarta','quinta-feira':'Quinta','sexta-feira':'Sexta'
+  };
+
+  // Opções disponíveis por filtro
+  var OPCOES  = { dia: [], horario: [], turma: [], professor: [] };
+  // Selecionados por filtro (null = todos)
+  var SEL     = { dia: null, horario: null, turma: null, professor: null };
+
+  var sortColGrade = 'dia';
+  var sortDirGrade = 'asc';
+
+
+  // ════ INIT ════
+  window.addEventListener('DOMContentLoaded', function() {
+    // Fecha dropdowns ao clicar fora
+    document.addEventListener('click', function(e) {
+      ['dia','horario','turma','professor'].forEach(function(k) {
+        var fg = document.getElementById('fg-' + k);
+        if (fg && !fg.contains(e.target)) fecharDropdown(k);
+      });
+    });
+
+    google.script.run
+      .withSuccessHandler(function(resp) {
+        if (!resp)     { mostrarErro('Sem resposta do servidor.'); return; }
+        if (resp.erro) { mostrarErro(resp.erro);                   return; }
+        inicializar(resp);
+      })
+      .withFailureHandler(function(err) { mostrarErro(err.message || String(err)); })
+      .getDadosHorario();
+  });
+
+  function mostrarErro(msg) {
+    document.getElementById('tabelaWrapper').innerHTML =
+      '<div class="empty-state"><div class="icon">&#9888;</div>' +
+      '<p><strong>Erro:</strong> ' + msg + '</p></div>';
+  }
+
+  function inicializar(resp) {
+    DADOS_ORIGINAIS = resp.registros || [];
+    TODAS_TURMAS    = resp.turmas    || [];
+    CORES_PROF      = resp.cores     || {};
+
+    // Ordena dias pela ordem canônica
+    var diasOrdenados = (resp.dias || []).slice().sort(function(a, b) {
+      var ai = ORDEM_DIAS.findIndex(function(d) { return d.toLowerCase() === a.toLowerCase(); });
+      var bi = ORDEM_DIAS.findIndex(function(d) { return d.toLowerCase() === b.toLowerCase(); });
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    });
+
+    OPCOES.dia        = diasOrdenados;
+    OPCOES.horario    = (resp.horarios    || []).slice().sort();
+    OPCOES.turma      = TODAS_TURMAS;
+    OPCOES.professor  = (resp.professores || []).slice().sort();
+
+    construirLista('dia');
+    construirLista('horario');
+    construirLista('turma');
+    construirLista('professor');
+
+    renderLegenda(resp.professores || []);
+    filtrar();
+  }
+
+
+  // ════ DROPDOWN ════
+  function toggleDropdown(key) {
+    var aberto = document.getElementById('dp-' + key).classList.contains('aberto');
+    // fecha todos
+    ['dia','horario','turma','professor'].forEach(fecharDropdown);
+    if (!aberto) document.getElementById('dp-' + key).classList.add('aberto');
+  }
+
+  function fecharDropdown(key) {
+    var dp = document.getElementById('dp-' + key);
+    if (dp) dp.classList.remove('aberto');
+  }
+
+
+  // ════ CONSTRUÇÃO DAS LISTAS ════
+  function construirLista(key) {
+    var lista = document.getElementById('lista-' + key);
+    lista.innerHTML = '';
+
+    OPCOES[key].forEach(function(val) {
+      var item = document.createElement('div');
+      item.className   = 'dp-item';
+      item.dataset.val = val;
+
+      var chk  = document.createElement('input');
+      chk.type    = 'checkbox';
+      chk.checked = true;  // todos marcados por padrão
+      chk.addEventListener('change', function() { _sincronizarSel(key); filtrar(); });
+
+      var label = document.createElement('span');
+
+      if (key === 'professor') {
+        var dot  = document.createElement('span');
+        dot.className = 'dot';
+        dot.style.background = CORES_PROF[val] || '#1a56db';
+        item.appendChild(chk);
+        item.appendChild(dot);
+        label.textContent = _capitalize(val);
+        item.appendChild(label);
+      } else if (key === 'dia') {
+        label.textContent = LABEL_DIA[val] || val;
+        item.appendChild(chk);
+        item.appendChild(label);
+      } else {
+        label.textContent = val;
+        item.appendChild(chk);
+        item.appendChild(label);
+      }
+
+      // Clique na linha inteira
+      item.addEventListener('click', function(e) {
+        if (e.target.tagName === 'INPUT') return;
+        chk.checked = !chk.checked;
+        _sincronizarSel(key);
+        filtrar();
+      });
+
+      lista.appendChild(item);
+    });
+  }
+
+  function _sincronizarSel(key) {
+    var checks = document.querySelectorAll('#lista-' + key + ' .dp-item');
+    var selecionados = [];
+    checks.forEach(function(item) {
+      var chk = item.querySelector('input[type="checkbox"]');
+      if (chk && chk.checked) selecionados.push(item.dataset.val);
+    });
+
+    // Se todos marcados → null (sem filtro)
+    SEL[key] = (selecionados.length === OPCOES[key].length) ? null : selecionados;
+    atualizarBotao(key);
+    atualizarBadge();
+  }
+
+  function atualizarBotao(key) {
+    var btn = document.getElementById('btn-' + key);
+    var sel = SEL[key];
+
+    if (!sel) {
+      var textos = {
+        dia:       'Todos os dias',
+        horario:   'Todos os hor\u00e1rios',
+        turma:     'Todas as turmas',
+        professor: 'Todos os professores'
+      };
+      btn.textContent = textos[key];
+      btn.classList.remove('ativo');
+    } else if (sel.length === 0) {
+      btn.textContent = 'Nenhum selecionado';
+      btn.classList.add('ativo');
+    } else if (sel.length === 1) {
+      var exibir = key === 'dia'       ? (LABEL_DIA[sel[0]] || sel[0])
+                 : key === 'professor' ? _capitalize(sel[0])
+                 : sel[0];
+      btn.textContent = exibir;
+      btn.classList.add('ativo');
+    } else {
+      btn.textContent = sel.length + ' selecionados';
+      btn.classList.add('ativo');
+    }
+  }
+
+  function atualizarBadge() {
+    var ativos = ['dia','horario','turma','professor'].filter(function(k) {
+      return SEL[k] !== null;
+    });
+    var badge = document.getElementById('badgeAtivos');
+    if (!ativos.length) {
+      badge.innerHTML = 'Nenhum filtro ativo';
+    } else {
+      badge.innerHTML = '<strong>' + ativos.length + '</strong> filtro(s) ativo(s): ' +
+        ativos.map(function(k) {
+          var n = { dia:'Dia', horario:'Hor\u00e1rio', turma:'Turma', professor:'Professor' }[k];
+          return '<strong>' + n + '</strong> (' + (SEL[k] ? SEL[k].length : 0) + ')';
+        }).join(', ');
+    }
+  }
+
+
+  // ════ MARCAR / DESMARCAR TODOS ════
+  function marcarTodos(key) {
+    document.querySelectorAll('#lista-' + key + ' input[type="checkbox"]')
+      .forEach(function(chk) { chk.checked = true; });
+    SEL[key] = null;
+    atualizarBotao(key);
+    atualizarBadge();
+    filtrar();
+  }
+
+  function desmarcarTodos(key) {
+    document.querySelectorAll('#lista-' + key + ' input[type="checkbox"]')
+      .forEach(function(chk) { chk.checked = false; });
+    SEL[key] = [];
+    atualizarBotao(key);
+    atualizarBadge();
+    filtrar();
+  }
+
+
+  // ════ BUSCA INTERNA (professores) ════
+  function filtrarLista(key) {
+    var termo = (document.getElementById('search-' + key) || {}).value || '';
+    termo = termo.toLowerCase();
+    document.querySelectorAll('#lista-' + key + ' .dp-item').forEach(function(item) {
+      item.style.display = item.dataset.val.toLowerCase().includes(termo) ? '' : 'none';
+    });
+  }
+
+
+  // ════ LIMPAR TUDO ════
+  function limparFiltros() {
+    ['dia','horario','turma','professor'].forEach(marcarTodos);
+  }
+
+
+    // ════ FILTRAR ════
+  function filtrar() {
+    var filDias  = SEL.dia;
+    var filHors  = SEL.horario;
+    var filTurms = SEL.turma;
+    var filProfs = SEL.professor;
+
+    var filtrado = DADOS_ORIGINAIS.filter(function(r) {
+      if (filDias  && filDias.length  && filDias.indexOf(r.dia.trim())                      < 0) return false;
+      if (filHors  && filHors.length  && filHors.indexOf(r.horario.trim())                  < 0) return false;
+      if (filTurms && filTurms.length && filTurms.indexOf(r.turma.trim())                   < 0) return false;
+      if (filProfs && filProfs.length && filProfs.indexOf(r.professor.trim().toUpperCase()) < 0) return false;
+      return true;
+    });
+
+    // ── Turmas visíveis ──────────────────────────────────────────
+    // Se há filtro ativo (dia, horário ou professor), mostra apenas
+    // as turmas que realmente aparecem nos registros filtrados.
+    // Se nenhum filtro ativo, mostra todas as turmas na ordem canônica.
+    var hayFiltroAtivo = (
+      (filDias  && filDias.length  < OPCOES.dia.length)      ||
+      (filHors  && filHors.length  < OPCOES.horario.length)  ||
+      (filProfs && filProfs.length < OPCOES.professor.length)||
+      (filTurms && filTurms.length < OPCOES.turma.length)
+    );
+
+    var turmasComDados = {};
+    filtrado.forEach(function(r) { turmasComDados[r.turma.trim()] = true; });
+
+    var turmasVisiveis;
+    if (hayFiltroAtivo) {
+      // Mantém a ordem canônica de TODAS_TURMAS, mas só as que têm dados
+      turmasVisiveis = TODAS_TURMAS.filter(function(t) { return turmasComDados[t]; });
+    } else {
+      turmasVisiveis = TODAS_TURMAS;
+    }
+    // ─────────────────────────────────────────────────────────────
+
+    var mapa = {}, diasSet = {}, horsSet = {}, diasUsados = [], horsUsados = [];
+    filtrado.forEach(function(r) {
+      var dk = r.dia.trim(), hk = r.horario.trim();
+      if (!mapa[dk])     mapa[dk]     = {};
+      if (!mapa[dk][hk]) mapa[dk][hk] = {};
+      mapa[dk][hk][r.turma.trim()] = { prof: r.professor, tipo: r.tipo };
+      if (!diasSet[dk]) { diasSet[dk] = true; diasUsados.push(dk); }
+      if (!horsSet[hk]) { horsSet[hk] = true; horsUsados.push(hk); }
+    });
+
+    diasUsados.sort(function(a, b) {
+      var ai = ORDEM_DIAS.findIndex(function(d) { return d.toLowerCase() === a.toLowerCase(); });
+      var bi = ORDEM_DIAS.findIndex(function(d) { return d.toLowerCase() === b.toLowerCase(); });
+      if (ai < 0) ai = 99; if (bi < 0) bi = 99;
+      return sortColGrade === 'dia' && sortDirGrade === 'desc' ? bi - ai : ai - bi;
+    });
+    horsUsados.sort(function(a, b) {
+      return sortColGrade === 'horario' && sortDirGrade === 'desc'
+        ? b.localeCompare(a) : a.localeCompare(b);
+    });
+
+    document.getElementById('resultadoInfo').innerHTML =
+      'Exibindo <strong>' + diasUsados.length + '</strong> dia(s) &#183; ' +
+      '<strong>' + horsUsados.length + '</strong> hor&#225;rio(s) &#183; ' +
+      '<strong>' + turmasVisiveis.length + '</strong> turma(s).';
+
+    renderGrade(mapa, diasUsados, horsUsados, turmasVisiveis);
+    atualizarLegendaAtiva();
+  }
+
+
+
+  // ════ LEGENDA ════
+  function renderLegenda(professores) {
+    if (!professores.length) return;
+    var grid = document.getElementById('legendaGrid');
+    var html = '';
+    professores.forEach(function(prof) {
+      var cor   = CORES_PROF[prof] || '#1a56db';
+      var corBg = cor + '18';
+      html +=
+        '<div class="legenda-item" id="leg-' + prof.replace(/\s/g,'_') + '" ' +
+        'style="background:' + corBg + ';border-color:' + cor + '44;color:' + cor + '" ' +
+        'onclick="filtrarPorProfessor(\'' + prof + '\')" title="Filtrar por ' + _capitalize(prof) + '">' +
+        '<span class="legenda-dot" style="background:' + cor + '"></span>' +
+        _capitalize(prof) + '</div>';
+    });
+    grid.innerHTML = html;
+    document.getElementById('legendaCard').style.display = 'block';
+  }
+
+  function atualizarLegendaAtiva() {
+    var profsSel = SEL.professor;
+    document.querySelectorAll('.legenda-item').forEach(function(el) {
+      var prof = el.id.replace('leg-','').replace(/_/g,' ');
+      if (!profsSel) {
+        el.classList.remove('inativo');
+      } else {
+        el.classList.toggle('inativo', profsSel.indexOf(prof) < 0);
+      }
+    });
+  }
+
+  function filtrarPorProfessor(prof) {
+    // Toggle: se só este está selecionado, mostra todos; caso contrário, filtra só este
+    var atual = SEL.professor;
+    if (atual && atual.length === 1 && atual[0] === prof) {
+      marcarTodos('professor');
+    } else {
+      // Desmarca todos, marca só este
+      document.querySelectorAll('#lista-professor input[type="checkbox"]')
+        .forEach(function(chk) { chk.checked = false; });
+      var item = document.querySelector('#lista-professor [data-val="' + prof + '"] input');
+      if (item) item.checked = true;
+      SEL.professor = [prof];
+      atualizarBotao('professor');
+      atualizarBadge();
+      filtrar();
+    }
+  }
+
+
+  // ════ RENDER GRADE ════
+  function renderGrade(mapa, dias, horarios, turmas) {
+    var wrapper = document.getElementById('tabelaWrapper');
+    if (!dias.length) {
+      wrapper.innerHTML =
+        '<div class="empty-state"><div class="icon">&#128269;</div>' +
+        '<p>Nenhum resultado encontrado.</p></div>';
+      return;
+    }
+
+    var iDia = sortColGrade === 'dia'
+      ? (sortDirGrade === 'asc' ? ' &#9650;' : ' &#9660;') : ' &#8597;';
+    var iHor = sortColGrade === 'horario'
+      ? (sortDirGrade === 'asc' ? ' &#9650;' : ' &#9660;') : ' &#8597;';
+    var cDia = sortColGrade === 'dia'     ? 'sort-' + sortDirGrade : '';
+    var cHor = sortColGrade === 'horario' ? 'sort-' + sortDirGrade : '';
+
+    var html = '<table><thead><tr>';
+    html += '<th class="' + cDia + '" onclick="clicarColGrade(\'dia\')">'
+         +  'Dia<span class="sort-icon">' + iDia + '</span></th>';
+    html += '<th class="' + cHor + '" onclick="clicarColGrade(\'horario\')">'
+         +  'Aula<span class="sort-icon">' + iHor + '</span></th>';
+    for (var t = 0; t < turmas.length; t++) html += '<th>' + turmas[t] + '</th>';
+    html += '</tr></thead><tbody>';
+
+    for (var d = 0; d < dias.length; d++) {
+      var dia   = dias[d];
+      var label = LABEL_DIA[dia];
+      if (!label) {
+        var kk = Object.keys(LABEL_DIA).filter(function(k) {
+          return k.toLowerCase() === dia.toLowerCase();
+        });
+        label = kk.length ? LABEL_DIA[kk[0]] : dia;
+      }
+
+      for (var h = 0; h < horarios.length; h++) {
+        var hor      = horarios[h];
+        var primeiro = (h === 0);
+        html += '<tr class="' + (primeiro ? 'inicio-grupo' : '') + '">';
+        if (primeiro) {
+          html += '<td class="cel-dia dia-' + d + '" rowspan="' + horarios.length + '">'
+               +  label + '</td>';
+        }
+        html += '<td class="cel-horario">' + hor + '</td>';
+
+        for (var tc = 0; tc < turmas.length; tc++) {
+          var turma   = turmas[tc];
+          var entrada = mapa[dia] && mapa[dia][hor] && mapa[dia][hor][turma];
+
+          if (entrada) {
+            if (entrada.tipo === 'acepate') {
+              html += '<td class="cel-turma"><span class="acep">' + entrada.prof + '</span></td>';
+            } else if (entrada.tipo === 'substituicao') {
+              html += '<td class="cel-turma"><span class="subst">' + entrada.prof + '</span></td>';
+            } else {
+              var corHex = CORES_PROF[entrada.prof] || '#1a56db';
+              var corBg  = corHex + '18';
+              var corBd  = corHex + '55';
+              html += '<td class="cel-turma">' +
+                '<span style="background:' + corBg + ';color:' + corHex +
+                ';border:1px solid ' + corBd +
+                ';display:inline-block;border-radius:0.25rem;' +
+                'padding:0.15rem 0.45rem;font-size:0.73rem;font-weight:700">' +
+                entrada.prof + '</span></td>';
+            }
+          } else {
+            html += '<td class="cel-turma"><span class="vazio">&#8212;</span></td>';
+          }
+        }
+        html += '</tr>';
+      }
+    }
+
+    html += '</tbody></table>';
+    wrapper.innerHTML = html;
+  }
+
+
+  // ════ ORDENAÇÃO ════
+  function clicarColGrade(key) {
+    sortDirGrade = (sortColGrade === key && sortDirGrade === 'asc') ? 'desc' : 'asc';
+    sortColGrade = key;
+    filtrar();
+  }
+
+
+  // ════ ENVIO DE EMAILS ════
+  function dispararEmails() {
+    var btn    = document.getElementById('btnEmail');
+    var status = document.getElementById('emailStatus');
+    if (!confirm(
+      'Confirmar envio de emails para TODOS os professores?\n\n' +
+      'Esta a\u00e7\u00e3o ir\u00e1:\n' +
+      '\u2022 Enviar email HTML com o hor\u00e1rio de cada professor\n' +
+      '\u2022 Criar eventos no Google Agenda com convite\n' +
+      '\u2022 Desconsiderar feriados automaticamente\n\n' +
+      'Deseja continuar?'
+    )) return;
+
+    btn.disabled  = true;
+    btn.innerHTML = 'Enviando...';
+    status.className = 'email-status wait';
+    status.innerHTML = '<span class="spin-inline"></span> Processando, aguarde...';
+
+    google.script.run
+      .withSuccessHandler(function(resp) {
+        btn.disabled  = false;
+        btn.innerHTML = '&#128231; Enviar Emails + Agenda';
+        if (resp && resp.ok) {
+          status.className = 'email-status ok';
+          status.innerHTML = '&#10003; ' + (resp.msg || '').replace(/\n/g, ' | ');
+        } else {
+          status.className = 'email-status erro';
+          status.innerHTML = '&#9888; ' + (resp ? resp.msg : 'Erro desconhecido');
+        }
+      })
+      .withFailureHandler(function(err) {
+        btn.disabled  = false;
+        btn.innerHTML = '&#128231; Enviar Emails + Agenda';
+        status.className = 'email-status erro';
+        status.innerHTML = '&#9888; Falha: ' + (err.message || String(err));
+      })
+      .enviarEmailsWeb();
+  }
+
+
+  // ════ UTILS ════
+  function _capitalize(str) {
+    return String(str || '').toLowerCase().replace(/(?:^|\s)\S/g, function(c) {
+      return c.toUpperCase();
+    });
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "Horário Escolar — EMPMC 2026",
+  "description": "Gestão de horário escolar da EMPMC 2026 com filtros multi-seleção, legenda interativa, controle de feriados e integração com Gmail, Google Agenda e Planilhas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
