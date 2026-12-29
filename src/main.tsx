@@ -4,8 +4,9 @@ import './index.css';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
+    const base = import.meta.env.BASE_URL;
     navigator.serviceWorker
-      .register('/sw.js')
+      .register(`${base}sw.js`, { scope: base })
       .then((registration) => {
         registration.addEventListener('updatefound', () => {
           const newWorker = registration.installing;

@@ -23,7 +23,7 @@ export const IOSInstallModal: React.FC<IOSInstallModalProps> = ({ open, onClose 
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <img
-              src="/icons/icon-192.png"
+              src={`${import.meta.env.BASE_URL}icons/icon-192.png`}
               alt="EMPMC 2026"
               className="w-8 h-8 rounded-lg"
             />

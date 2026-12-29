@@ -1,6 +1,8 @@
 /* Service Worker — Horário Escolar EMPMC 2026 */
 const CACHE_NAME = 'empmc-2026-__CACHE_VERSION__';
+const BASE_PATH = '__BASE_PATH__';
 const PRECACHE_URLS = __PRECACHE_URLS__;
+const INDEX_FALLBACK = `${BASE_PATH}index.html`;
 
 const BYPASS_HOSTS = [
   'googleapis.com',
@@ -25,7 +27,7 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) => {
-        const urls = Array.isArray(PRECACHE_URLS) ? PRECACHE_URLS : ['/'];
+        const urls = Array.isArray(PRECACHE_URLS) ? PRECACHE_URLS : [BASE_PATH];
         return Promise.allSettled(
           urls.map((u) =>
             cache.add(new Request(u, { cache: 'reload' })).catch(() => undefined)
@@ -71,15 +73,15 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok && url.origin === self.location.origin) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_FALLBACK, copy));
           }
           return response;
         })
         .catch(async () => {
           const cache = await caches.open(CACHE_NAME);
           return (
-            (await cache.match('/index.html')) ||
-            (await cache.match('/')) ||
+            (await cache.match(INDEX_FALLBACK)) ||
+            (await cache.match(BASE_PATH)) ||
             Response.error()
           );
         })

@@ -771,7 +771,7 @@ export default function App() {
             className="inline-flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 order-1"
           >
             <img
-              src="/icons/icon-192.png"
+              src={`${import.meta.env.BASE_URL}icons/icon-192.png`}
               alt=""
               width={28}
               height={28}
