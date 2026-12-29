@@ -1,4 +1,10 @@
-import { DadosHorario, FeriadoItem, RegistroAula, TipoRegistro } from '../types/schedule';
+import {
+  DadosHorario,
+  FeriadoItem,
+  RegistroAula,
+  TipoRegistro,
+  TodayScheduleStatus,
+} from '../types/schedule';
 
 export const ORDEM_DIAS_PLAN = [
   'Segunda-feira',
@@ -332,6 +338,7 @@ export function aggregateDados(registros: RegistroAula[]): DadosHorario {
   const profArr: string[] = [];
   const horSet: Record<string, boolean> = {};
   const horArr: string[] = [];
+  const salaMap: Record<string, string> = {};
   const turmaSet: Record<string, boolean> = {};
   const diaSet: Record<string, boolean> = {};
 
@@ -346,12 +353,20 @@ export function aggregateDados(registros: RegistroAula[]): DadosHorario {
       horSet[r.horario] = true;
       horArr.push(r.horario);
     }
+    const rawSala = String(r.salaRef || '').trim();
+    const normSala = normalizar(rawSala);
+    if (normSala && !salaMap[normSala]) {
+      salaMap[normSala] = rawSala;
+    }
     turmaSet[r.turma] = true;
     diaSet[r.dia] = true;
   });
 
   profArr.sort();
   horArr.sort();
+  const salas = Object.values(salaMap).sort((a, b) =>
+    a.localeCompare(b, 'pt-BR', { sensitivity: 'base' })
+  );
 
   const turmas = COLS_TURMAS.filter((t) => turmaSet[t]);
   const diasExtras = Object.keys(diaSet).filter(
@@ -376,7 +391,100 @@ export function aggregateDados(registros: RegistroAula[]): DadosHorario {
     dias: dias.length ? dias : ORDEM_DIAS_PLAN,
     labels: LABEL_DIA,
     horarios: horArr,
+    salas,
     cores,
+  };
+}
+
+function toMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map((n) => parseInt(n, 10));
+  return (isNaN(h) ? 0 : h) * 60 + (isNaN(m) ? 0 : m);
+}
+
+export function getTodayScheduleStatus(
+  feriados: FeriadoItem[],
+  diasDisponiveis: string[],
+  horariosDisponiveis: string[],
+  now: Date = new Date()
+): TodayScheduleStatus {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const dateBR = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
+  const currentTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const diaNum = now.getDay(); // 0=Sun, 1..5=Mon..Fri, 6=Sat
+
+  const holiday = feriados.find((f) => f.dataBR.trim() === dateBR) || null;
+  const isWeekend = diaNum === 0 || diaNum === 6;
+
+  const weekdayMap: Record<number, string> = {
+    1: 'Segunda-feira',
+    2: 'terça-feira',
+    3: 'quarta-feira',
+    4: 'quinta-feira',
+    5: 'sexta-feira',
+  };
+  const baseDiaName = weekdayMap[diaNum] || null;
+  const diaName = baseDiaName
+    ? diasDisponiveis.find((d) => normalizar(d) === normalizar(baseDiaName)) || baseDiaName
+    : null;
+
+  const diaLabel = diaName
+    ? getLabelDia(diaName)
+    : now.toLocaleDateString('pt-BR', { weekday: 'long' });
+
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  let horarioAtual: string | null = null;
+  let faixaAtual: string | null = null;
+
+  if (!isWeekend && !holiday) {
+    const entries = Object.entries(HORARIOS_AULA).sort(
+      (a, b) => Number(a[0]) - Number(b[0])
+    );
+    for (const [num, slot] of entries) {
+      const start = toMinutes(slot.inicio);
+      const end = toMinutes(slot.fim);
+      if (nowMin >= start && nowMin < end) {
+        const matchedLabel =
+          horariosDisponiveis.find(
+            (h) => String(h).replace(/[°º\s.]/g, '') === num
+          ) || `${num}°`;
+        horarioAtual = matchedLabel;
+        faixaAtual = `${slot.inicio}–${slot.fim}`;
+        break;
+      }
+    }
+  }
+
+  let statusTexto = '';
+  if (holiday) {
+    statusTexto = `Feriado/Recesso: ${holiday.descricao}`;
+  } else if (isWeekend) {
+    statusTexto = 'Fim de semana — sem aulas regulares';
+  } else if (horarioAtual && faixaAtual) {
+    statusTexto = `${horarioAtual} aula (${faixaAtual})`;
+  } else {
+    const firstStart = toMinutes(HORARIOS_AULA['1'].inicio);
+    const lastEnd = toMinutes(HORARIOS_AULA['9'].fim);
+    if (nowMin < firstStart) {
+      statusTexto = `Antes das aulas (início ${HORARIOS_AULA['1'].inicio})`;
+    } else if (nowMin >= lastEnd) {
+      statusTexto = `Aulas encerradas (${currentTime})`;
+    } else {
+      statusTexto = 'Intervalo / Almoço';
+    }
+  }
+
+  return {
+    dateBR,
+    currentTime,
+    diaNum,
+    diaName,
+    diaLabel,
+    isWeekend,
+    isHoliday: Boolean(holiday),
+    holidayDesc: holiday?.descricao || null,
+    horarioAtual,
+    faixaAtual,
+    statusTexto,
   };
 }
 

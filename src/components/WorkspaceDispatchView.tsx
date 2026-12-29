@@ -523,7 +523,7 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
 
         {authError && (
           <div className="px-3.5 py-2.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-md text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-start gap-2 flex-1 min-w-[220px]">
+            <div className="flex items-start gap-2 flex-1 min-w-0 sm:min-w-[220px]">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
               <span>{authError}</span>
             </div>
@@ -602,7 +602,7 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
             onChange={(e) => setSheetInput(e.target.value)}
             disabled={!canEdit}
             placeholder="https://docs.google.com/spreadsheets/d/... ou ID da planilha"
-            className="flex-1 min-w-[260px] px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600 disabled:bg-slate-50 dark:disabled:bg-slate-950 disabled:text-slate-400"
+            className="w-full sm:flex-1 sm:min-w-[260px] px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600 disabled:bg-slate-50 dark:disabled:bg-slate-950 disabled:text-slate-400"
           />
           <button
             type="button"
@@ -1112,95 +1112,99 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
               Resultado do Processamento
             </h3>
           </div>
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <th className="px-4 py-2.5">Professor</th>
-                <th className="px-4 py-2.5">Email</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">Eventos</th>
-                <th className="px-4 py-2.5">Detalhes</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {logs.map((l, idx) => (
-                <tr key={idx}>
-                  <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">
-                    {capitalize(l.professor)}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-400">
-                    {l.email || '—'}
-                  </td>
-                  <td className="px-4 py-2.5 text-xs font-medium">
-                    {l.status === 'enviado' && (
-                      <span className="text-emerald-700 dark:text-emerald-400">
-                        Enviado
-                      </span>
-                    )}
-                    {l.status === 'pulado' && (
-                      <span className="text-slate-500 dark:text-slate-400">Pulado</span>
-                    )}
-                    {l.status === 'sem_email' && (
-                      <span className="text-amber-700 dark:text-amber-400">
-                        Sem email
-                      </span>
-                    )}
-                    {l.status === 'erro' && (
-                      <span className="text-red-700 dark:text-red-400">Erro</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                    {l.eventosCriados}
-                  </td>
-                  <td className="px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400">
-                    {l.mensagem}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <th className="px-4 py-2.5">Professor</th>
+                  <th className="px-4 py-2.5">Email</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5 text-right">Eventos</th>
+                  <th className="px-4 py-2.5">Detalhes</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {logs.map((l, idx) => (
+                  <tr key={idx}>
+                    <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      {capitalize(l.professor)}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-400">
+                      {l.email || '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs font-medium whitespace-nowrap">
+                      {l.status === 'enviado' && (
+                        <span className="text-emerald-700 dark:text-emerald-400">
+                          Enviado
+                        </span>
+                      )}
+                      {l.status === 'pulado' && (
+                        <span className="text-slate-500 dark:text-slate-400">Pulado</span>
+                      )}
+                      {l.status === 'sem_email' && (
+                        <span className="text-amber-700 dark:text-amber-400">
+                          Sem email
+                        </span>
+                      )}
+                      {l.status === 'erro' && (
+                        <span className="text-red-700 dark:text-red-400">Erro</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      {l.eventosCriados}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400">
+                      {l.mensagem}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {controleList.length > 0 && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Mail className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+              <Mail className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
               Histórico de Controle de Envios
             </h3>
-            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
               {controleList.length} registros
             </span>
           </div>
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <th className="px-4 py-2.5">Professor</th>
-                <th className="px-4 py-2.5">Email</th>
-                <th className="px-4 py-2.5">Data do Envio</th>
-                <th className="px-4 py-2.5">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {controleList.map((c) => (
-                <tr key={c.chaveNormalizada}>
-                  <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">
-                    {capitalize(c.nomeOriginal)}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-400">
-                    {c.email}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono tabular-nums text-xs text-slate-600 dark:text-slate-400">
-                    {c.dataEnvio}
-                  </td>
-                  <td className="px-4 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                    {c.status}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <th className="px-4 py-2.5">Professor</th>
+                  <th className="px-4 py-2.5">Email</th>
+                  <th className="px-4 py-2.5 whitespace-nowrap">Data do Envio</th>
+                  <th className="px-4 py-2.5">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {controleList.map((c) => (
+                  <tr key={c.chaveNormalizada}>
+                    <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      {capitalize(c.nomeOriginal)}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-400">
+                      {c.email}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                      {c.dataEnvio}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                      {c.status}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

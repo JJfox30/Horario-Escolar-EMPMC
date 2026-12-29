@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarPlus,
   CheckCircle2,
   ExternalLink,
@@ -15,10 +16,12 @@ import {
   capitalize,
   getHorarioAula,
   getLabelDia,
+  normalizar,
   parseCellToRegistro,
 } from '../utils/scheduleParser';
 import { getAccessToken } from '../services/googleAuth';
 import { createRecurringCalendarEvent } from '../services/googleWorkspace';
+import { detectScheduleConflicts } from './ConflictAuditPanel';
 
 interface CellEditModalProps {
   cell: {
@@ -27,6 +30,7 @@ interface CellEditModalProps {
     turma: string;
     registro?: RegistroAula;
   } | null;
+  allRegistros?: RegistroAula[];
   canEdit: boolean;
   hasToken: boolean;
   isSigningIn: boolean;
@@ -46,6 +50,7 @@ function formatIsoToBR(iso: string): string {
 
 export const CellEditModal: React.FC<CellEditModalProps> = ({
   cell,
+  allRegistros = [],
   canEdit,
   hasToken,
   isSigningIn,
@@ -76,6 +81,33 @@ export const CellEditModal: React.FC<CellEditModalProps> = ({
     }
   }, [cell]);
 
+  // Simulate saving the draft text and check for teacher/room clashes in real time
+  const liveConflicts = useMemo(() => {
+    if (!cell || allRegistros.length === 0) return [];
+    const targetDiaNorm = normalizar(cell.dia);
+    const targetHor = cell.horario.trim();
+    const targetTurma = cell.turma.trim();
+
+    const sameSlotOthers = allRegistros.filter(
+      (r) =>
+        normalizar(r.dia) === targetDiaNorm &&
+        r.horario.trim() === targetHor &&
+        r.turma.trim() !== targetTurma
+    );
+
+    const candidate = canEdit
+      ? rawText.trim()
+        ? parseCellToRegistro(cell.dia, cell.horario, cell.turma, rawText.trim())
+        : null
+      : cell.registro || null;
+
+    if (!candidate) return [];
+
+    return detectScheduleConflicts([...sameSlotOthers, candidate]).filter((c) =>
+      c.ocorrencias.some((o) => o.turma.trim() === targetTurma)
+    );
+  }, [cell, allRegistros, canEdit, rawText]);
+
   if (!cell) return null;
 
   const time = getHorarioAula(cell.horario);
@@ -87,6 +119,34 @@ export const CellEditModal: React.FC<CellEditModalProps> = ({
   const canSyncCalendar = Boolean(
     effectiveRegistro && rawText.trim() && time.inicio !== '--:--'
   );
+
+  const conflictWarningBox =
+    liveConflicts.length > 0 ? (
+      <div
+        role="alert"
+        className="rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-3 space-y-1.5"
+      >
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-red-800 dark:text-red-300">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
+          Conflito detectado neste horário
+        </div>
+        <ul className="space-y-1 text-[11px] text-red-700 dark:text-red-200">
+          {liveConflicts.map((c) => {
+            const otherTurmas = c.ocorrencias
+              .filter((o) => o.turma.trim() !== cell.turma.trim())
+              .map((o) => o.turma)
+              .join(', ');
+            return (
+              <li key={c.id}>
+                {c.tipo === 'professor' ? 'Professor' : 'Sala'}:{' '}
+                <strong>{c.recurso}</strong> já alocado(a) em{' '}
+                <strong>{otherTurmas}</strong>.
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    ) : null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,7 +269,7 @@ export const CellEditModal: React.FC<CellEditModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-lg overflow-hidden">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-lg">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div>
             <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -248,6 +308,8 @@ export const CellEditModal: React.FC<CellEditModalProps> = ({
                 </div>
               )}
             </div>
+
+            {conflictWarningBox}
 
             {calendarSyncSection}
 
@@ -293,6 +355,8 @@ export const CellEditModal: React.FC<CellEditModalProps> = ({
                 classificadas automaticamente.
               </p>
             </div>
+
+            {conflictWarningBox}
 
             {calendarSyncSection}
 

@@ -17,8 +17,23 @@ export interface DadosHorario {
   dias: string[];
   labels: Record<string, string>;
   horarios: string[];
+  salas?: string[];
   cores: Record<string, string>;
   erro?: string;
+}
+
+export interface TodayScheduleStatus {
+  dateBR: string;
+  currentTime: string;
+  diaNum: number; // 0 = Sun, 1..5 = Mon..Fri, 6 = Sat
+  diaName: string | null;
+  diaLabel: string;
+  isWeekend: boolean;
+  isHoliday: boolean;
+  holidayDesc: string | null;
+  horarioAtual: string | null; // matches key in dados.horarios, e.g. '2°'
+  faixaAtual: string | null;
+  statusTexto: string;
 }
 
 export interface FeriadoItem {

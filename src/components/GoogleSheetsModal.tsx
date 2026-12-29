@@ -211,7 +211,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
 
             {authError && (
               <div className="px-3 py-2 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-md text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-start gap-1.5 flex-1 min-w-[200px]">
+                <div className="flex items-start gap-1.5 flex-1 min-w-0 sm:min-w-[200px]">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
                   <span>{authError}</span>
                 </div>
@@ -463,7 +463,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                   onChange={(e) => onChangeSheetInput(e.target.value)}
                   disabled={!canEdit}
                   placeholder="https://docs.google.com/spreadsheets/d/... ou ID da planilha"
-                  className="flex-1 min-w-[220px] px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600 disabled:bg-slate-50 dark:disabled:bg-slate-950 disabled:text-slate-400"
+                  className="w-full sm:flex-1 sm:min-w-[220px] px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600 disabled:bg-slate-50 dark:disabled:bg-slate-950 disabled:text-slate-400"
                 />
                 <button
                   type="button"

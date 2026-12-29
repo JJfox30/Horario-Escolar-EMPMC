@@ -1,9 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   BarChart3,
+  CalendarCheck,
+  CalendarOff,
   ChevronDown,
   ChevronUp,
+  Clock,
+  Download,
   FileDown,
   FileSpreadsheet,
   LayoutGrid,
@@ -34,6 +39,7 @@ import {
   capitalize,
   getHorarioAula,
   getLabelDia,
+  getTodayScheduleStatus,
   normalizar,
   ORDEM_DIAS_PLAN,
   parseCellToRegistro,
@@ -57,6 +63,12 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { PasswordModal } from './components/PasswordModal';
 import { ProfessorWorkloadModal } from './components/ProfessorWorkloadModal';
 import { GoogleSheetsModalTab } from './components/GoogleSheetsModal';
+import { IOSInstallModal, PWAStatusBanners } from './components/PWAInstallBanner';
+import { usePWAInstall } from './hooks/usePWAInstall';
+import {
+  detectScheduleConflicts,
+  ScheduleConflict,
+} from './components/ConflictAuditPanel';
 
 type TabKey = 'grade' | 'professores' | 'feriados' | 'workspace';
 
@@ -101,10 +113,25 @@ export default function App() {
     if (returnTab === 'workspace' || returnTab === 'professores' || returnTab === 'feriados') {
       return returnTab;
     }
+    try {
+      const urlTab = new URLSearchParams(window.location.search).get('tab');
+      if (
+        urlTab === 'grade' ||
+        urlTab === 'professores' ||
+        urlTab === 'feriados' ||
+        urlTab === 'workspace'
+      ) {
+        return urlTab;
+      }
+    } catch {
+      // ignore invalid URL
+    }
     return 'grade';
   });
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
   const [sheetsModalTab, setSheetsModalTab] = useState<GoogleSheetsModalTab>('export');
+  const [legendExpanded, setLegendExpanded] = useState(false);
+  const pwa = usePWAInstall();
 
   // Dark mode state synced with <html class="dark">
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -350,7 +377,46 @@ export default function App() {
   const [selHorarios, setSelHorarios] = useState<string[] | null>(null);
   const [selTurmas, setSelTurmas] = useState<string[] | null>(null);
   const [selProfessores, setSelProfessores] = useState<string[] | null>(null);
+  const [selSalas, setSelSalas] = useState<string[] | null>(null);
+  const [onlyConflicts, setOnlyConflicts] = useState(false);
   const [showEspeciais, setShowEspeciais] = useState(true);
+
+  // Live clock tick (every 60s) to keep "Hoje / Agora" current
+  const [nowDate, setNowDate] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowDate(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const todayStatus = useMemo(
+    () => getTodayScheduleStatus(feriados, dados.dias, dados.horarios, nowDate),
+    [feriados, dados.dias, dados.horarios, nowDate]
+  );
+
+  // Live conflict audit across all schedule entries
+  const scheduleConflicts = useMemo(
+    () => detectScheduleConflicts(registros),
+    [registros]
+  );
+
+  const conflictMap = useMemo(() => {
+    const map = new Map<string, ScheduleConflict[]>();
+    scheduleConflicts.forEach((conflict) => {
+      conflict.ocorrencias.forEach((reg) => {
+        const key = `${reg.dia.trim()}|${reg.horario.trim()}|${reg.turma.trim()}`;
+        const existing = map.get(key) || [];
+        existing.push(conflict);
+        map.set(key, existing);
+      });
+    });
+    return map;
+  }, [scheduleConflicts]);
+
+  const isFilteringToday =
+    Boolean(todayStatus.diaName) &&
+    selDias !== null &&
+    selDias.length === 1 &&
+    normalizar(selDias[0]) === normalizar(todayStatus.diaName || '');
 
   const [sortCol, setSortCol] = useState<'dia' | 'horario'>('dia');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -372,7 +438,11 @@ export default function App() {
   } | null>(null);
   const [confirmRestoreSchedule, setConfirmRestoreSchedule] = useState(false);
 
+  const salasDisponiveis = dados.salas || [];
+
   const filteredResult = useMemo(() => {
+    const selSalasNorm = selSalas ? new Set(selSalas.map((s) => normalizar(s))) : null;
+
     const filtrado = registros.filter((r) => {
       if (!showEspeciais && r.tipo === 'especial') return false;
       if (selDias && !selDias.includes(r.dia.trim())) return false;
@@ -384,15 +454,24 @@ export default function App() {
       ) {
         return false;
       }
+      if (selSalasNorm && !selSalasNorm.has(normalizar(r.salaRef))) {
+        return false;
+      }
+      if (onlyConflicts) {
+        const key = `${r.dia.trim()}|${r.horario.trim()}|${r.turma.trim()}`;
+        if (!conflictMap.has(key)) return false;
+      }
       return true;
     });
 
     const hasActiveFilter =
       !showEspeciais ||
+      onlyConflicts ||
       (selDias !== null && selDias.length < dados.dias.length) ||
       (selHorarios !== null && selHorarios.length < dados.horarios.length) ||
       (selTurmas !== null && selTurmas.length < dados.turmas.length) ||
-      (selProfessores !== null && selProfessores.length < dados.professores.length);
+      (selProfessores !== null && selProfessores.length < dados.professores.length) ||
+      (selSalas !== null && selSalas.length < salasDisponiveis.length);
 
     const turmasComDados = new Set(filtrado.map((r) => r.turma.trim()));
     const turmasVisiveis = hasActiveFilter
@@ -430,10 +509,14 @@ export default function App() {
   }, [
     registros,
     showEspeciais,
+    onlyConflicts,
+    conflictMap,
     selDias,
     selHorarios,
     selTurmas,
     selProfessores,
+    selSalas,
+    salasDisponiveis,
     dados,
     sortCol,
     sortDir,
@@ -582,8 +665,20 @@ export default function App() {
     setSelHorarios(null);
     setSelTurmas(null);
     setSelProfessores(null);
+    setSelSalas(null);
+    setOnlyConflicts(false);
     setShowEspeciais(true);
     setSearchQuery('');
+  };
+
+  const handleToggleHoje = () => {
+    if (!todayStatus.diaName) return;
+    if (isFilteringToday) {
+      setSelDias(null);
+    } else {
+      setSelDias([todayStatus.diaName]);
+      setOnlyConflicts(false);
+    }
   };
 
   const handleToggleSort = (col: 'dia' | 'horario') => {
@@ -645,9 +740,11 @@ export default function App() {
     if (selHorarios !== null) items.push(`Horário (${selHorarios.length})`);
     if (selTurmas !== null) items.push(`Turma (${selTurmas.length})`);
     if (selProfessores !== null) items.push(`Professor (${selProfessores.length})`);
+    if (selSalas !== null) items.push(`Sala (${selSalas.length})`);
+    if (onlyConflicts) items.push('Apenas conflitos');
     if (!showEspeciais) items.push('Sem atividades especiais');
     return items;
-  }, [selDias, selHorarios, selTurmas, selProfessores, showEspeciais]);
+  }, [selDias, selHorarios, selTurmas, selProfessores, selSalas, onlyConflicts, showEspeciais]);
 
   const handleExportPDF = () => {
     exportScheduleToPDF({
@@ -663,20 +760,27 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* Top Bar — 3-Zone Contract */}
-      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 no-print">
-        <div className="max-w-[1400px] mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:h-16 flex flex-wrap items-center justify-between gap-2 sm:gap-8">
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 no-print pt-safe">
+        <div className="max-w-[1400px] mx-auto px-3 sm:px-6 py-2 sm:py-0 sm:h-16 flex flex-wrap items-center justify-between gap-2 sm:gap-8">
           <a
             href="#grade"
             onClick={(e) => {
               e.preventDefault();
               setActiveTab('grade');
             }}
-            className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 order-1"
+            className="inline-flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 order-1"
           >
-            EMPMC 2026
+            <img
+              src="/icons/icon-192.png"
+              alt=""
+              width={28}
+              height={28}
+              className="w-7 h-7 rounded-md shrink-0 shadow-2xs"
+            />
+            <span>EMPMC 2026</span>
           </a>
 
-          <nav className="order-3 sm:order-2 w-full sm:w-auto flex items-center gap-4 sm:gap-6 overflow-x-auto border-t border-slate-100 dark:border-slate-800 sm:border-t-0 pt-1 sm:pt-0">
+          <nav className="order-3 sm:order-2 w-full sm:w-auto flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar border-t border-slate-100 dark:border-slate-800 sm:border-t-0 pt-1 sm:pt-0">
             {(
               [
                 { key: 'grade', label: 'Grade Horária' },
@@ -703,7 +807,19 @@ export default function App() {
             })}
           </nav>
 
-          <div className="shrink-0 order-2 sm:order-3">
+          <div className="shrink-0 order-2 sm:order-3 flex items-center gap-2">
+            {pwa.canInstall && (
+              <button
+                type="button"
+                onClick={pwa.promptInstall}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Instalar EMPMC 2026 no dispositivo"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Instalar App</span>
+                <span className="sm:hidden">Instalar</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -721,7 +837,13 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-[1400px] mx-auto px-3 sm:px-6 py-4 sm:py-6 overflow-x-hidden">
+      <main className="max-w-[1400px] mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-8 sm:pb-10 overflow-x-hidden pb-safe">
+        <PWAStatusBanners
+          isOnline={pwa.isOnline}
+          updateAvailable={pwa.updateAvailable}
+          onApplyUpdate={pwa.applyUpdate}
+        />
+
         {authError && activeTab !== 'workspace' && (
           <div className="mb-4 px-4 py-3 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-md text-xs text-red-700 dark:text-red-300 flex items-center justify-between no-print">
             <span>{authError}</span>
@@ -924,16 +1046,78 @@ export default function App() {
               </p>
             </div>
 
+            {/* Live "Hoje / Agora" & Conflict Status Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg no-print">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300 min-w-0">
+                {todayStatus.isHoliday ? (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 font-semibold">
+                    <CalendarOff className="w-3.5 h-3.5 shrink-0" />
+                    Feriado
+                  </span>
+                ) : todayStatus.horarioAtual ? (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-semibold">
+                    <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 animate-pulse" />
+                    Agora
+                  </span>
+                ) : (
+                  <Clock className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
+                )}
+                <span className="tabular-nums">
+                  <strong className="text-slate-900 dark:text-slate-100 capitalize">
+                    {todayStatus.diaLabel}
+                  </strong>{' '}
+                  ({todayStatus.dateBR}) · {todayStatus.statusTexto}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {todayStatus.diaName && (
+                  <button
+                    type="button"
+                    onClick={handleToggleHoje}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isFilteringToday
+                        ? 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700'
+                        : 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60'
+                    }`}
+                  >
+                    <CalendarCheck className="w-3.5 h-3.5" />
+                    {isFilteringToday ? 'Mostrando Hoje' : 'Ver Hoje'}
+                  </button>
+                )}
+
+                {scheduleConflicts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyConflicts((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      onlyConflicts
+                        ? 'bg-red-600 border-red-600 text-white hover:bg-red-700'
+                        : 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60'
+                    }`}
+                    title="Filtrar grade para exibir apenas aulas com conflito de professor ou sala"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    {scheduleConflicts.length} conflito(s)
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Filters Panel */}
             <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5 sm:p-5 space-y-4 no-print">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 items-end">
                 <MultiSelectDropdown
                   id="dia"
                   label="Dia da Semana"
                   allLabel="Todos os dias"
                   options={dados.dias.map((d) => ({
                     value: d,
-                    label: getLabelDia(d),
+                    label:
+                      todayStatus.diaName &&
+                      normalizar(d) === normalizar(todayStatus.diaName)
+                        ? `${getLabelDia(d)} (Hoje)`
+                        : getLabelDia(d),
                   }))}
                   selected={selDias}
                   onChange={setSelDias}
@@ -977,6 +1161,20 @@ export default function App() {
                   }))}
                   selected={selProfessores}
                   onChange={setSelProfessores}
+                />
+
+                <MultiSelectDropdown
+                  id="sala"
+                  label="Sala / Espaço"
+                  allLabel="Todas as salas"
+                  searchable
+                  searchPlaceholder="Buscar sala..."
+                  options={salasDisponiveis.map((s) => ({
+                    value: s,
+                    label: s,
+                  }))}
+                  selected={selSalas}
+                  onChange={setSelSalas}
                 />
               </div>
 
@@ -1041,10 +1239,11 @@ export default function App() {
 
             {/* Interactive Professor Legend */}
             {dados.professores.length > 0 && (
-              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-5 py-4 no-print">
-                <div className="flex flex-wrap items-center justify-between gap-4 mb-2.5">
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3.5 sm:px-5 py-3 sm:py-4 no-print">
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 mb-2 sm:mb-2.5">
                   <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Professores — clique para filtrar na grade
+                    Professores — clique para filtrar
+                    <span className="hidden sm:inline"> na grade</span>
                   </h2>
                   <div className="flex items-center gap-3">
                     {selProfessores && selProfessores.length === 1 && (
@@ -1054,7 +1253,10 @@ export default function App() {
                         className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                       >
                         <BarChart3 className="w-3.5 h-3.5" />
-                        Resumo de carga ({capitalize(selProfessores[0])})
+                        <span className="hidden sm:inline">
+                          Resumo de carga ({capitalize(selProfessores[0])})
+                        </span>
+                        <span className="sm:hidden">Carga</span>
                       </button>
                     )}
                     {selProfessores && (
@@ -1066,9 +1268,30 @@ export default function App() {
                         Mostrar todos
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setLegendExpanded((prev) => !prev)}
+                      className="sm:hidden inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    >
+                      {legendExpanded ? (
+                        <>
+                          Recolher <ChevronUp className="w-3.5 h-3.5" />
+                        </>
+                      ) : (
+                        <>
+                          Expandir <ChevronDown className="w-3.5 h-3.5" />
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div
+                  className={`flex gap-1.5 ${
+                    legendExpanded
+                      ? 'flex-wrap'
+                      : 'flex-nowrap overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0'
+                  }`}
+                >
                   {dados.professores.map((prof) => {
                     const cor = dados.cores[prof] || '#1a73e8';
                     const textColor = isDark ? lightenHex(cor, 0.5) : cor;
@@ -1084,7 +1307,7 @@ export default function App() {
                         key={prof}
                         type="button"
                         onClick={() => handleLegendClick(prof)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold border transition-opacity whitespace-nowrap cursor-pointer ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded text-xs font-semibold border transition-opacity whitespace-nowrap shrink-0 cursor-pointer ${
                           isInactive ? 'opacity-30' : 'opacity-100'
                         } ${isIsolated ? 'ring-2 ring-offset-1 ring-blue-600 dark:ring-offset-slate-900' : ''}`}
                         style={{
@@ -1169,6 +1392,9 @@ export default function App() {
               matchedTurmas={searchMatches.matchedTurmas}
               sortCol={sortCol}
               sortDir={sortDir}
+              todayDia={todayStatus.diaName}
+              currentHorario={todayStatus.horarioAtual}
+              conflictMap={conflictMap}
               onToggleSort={handleToggleSort}
               onSelectCell={setEditingCell}
               onResetFilters={limparFiltros}
@@ -1232,6 +1458,8 @@ export default function App() {
               setSelHorarios([horario]);
               setSelTurmas(null);
               setSelProfessores(null);
+              setSelSalas(null);
+              setOnlyConflicts(false);
               setShowEspeciais(true);
               setActiveTab('grade');
             }}
@@ -1240,6 +1468,8 @@ export default function App() {
               setSelHorarios([reg.horario]);
               setSelTurmas(null);
               setSelProfessores(null);
+              setSelSalas(null);
+              setOnlyConflicts(false);
               setShowEspeciais(true);
               setActiveTab('grade');
               setEditingCell({
@@ -1284,6 +1514,7 @@ export default function App() {
 
       <CellEditModal
         cell={editingCell}
+        allRegistros={registros}
         canEdit={isEditUnlocked}
         hasToken={hasToken}
         isSigningIn={isSigningIn}
@@ -1321,6 +1552,11 @@ export default function App() {
         corProf={gradeSummaryProf ? dados.cores[gradeSummaryProf] : undefined}
         limiteAulas={dispatchConfig.limiteAulasSemanais ?? 15}
         onClose={() => setGradeSummaryProf(null)}
+      />
+
+      <IOSInstallModal
+        open={pwa.iosGuideOpen}
+        onClose={() => pwa.setIosGuideOpen(false)}
       />
     </div>
   );

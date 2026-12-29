@@ -1,0 +1,64 @@
+{
+  "name": "Horário Escolar — EMPMC 2026",
+  "short_name": "EMPMC 2026",
+  "description": "Gestão de horário escolar da EMPMC 2026 com filtros multi-seleção, legenda interativa, controle de feriados, uso offline e integração com Gmail, Google Agenda e Planilhas.",
+  "lang": "pt-BR",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#1d4ed8",
+  "background_color": "#f8fafc",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Grade Horária",
+      "short_name": "Grade",
+      "description": "Abrir a grade semanal de aulas",
+      "url": "/?tab=grade",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Professores",
+      "short_name": "Professores",
+      "description": "Consultar professores, carga horária e emails",
+      "url": "/?tab=professores",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Feriados",
+      "short_name": "Feriados",
+      "description": "Gerenciar feriados e recessos escolares",
+      "url": "/?tab=feriados",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Envios & Agenda",
+      "short_name": "Envios",
+      "description": "Sincronizar Planilhas, Gmail e Google Agenda",
+      "url": "/?tab=workspace",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
