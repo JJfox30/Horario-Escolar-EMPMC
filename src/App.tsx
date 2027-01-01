@@ -70,6 +70,7 @@ import {
   replaceEscolaAtiva,
   saveEscolasState,
 } from './utils/escolasStore';
+import { renameProfessor } from './utils/professoresCadastro';
 import { exportScheduleToPDF } from './utils/pdfExporter';
 import {
   consumeAuthReturnTab,
@@ -834,6 +835,31 @@ export default function App() {
       const parsed = parseCellToRegistro(dia, horario, turma, rawText);
       return parsed ? [...filtered, parsed] : filtered;
     });
+  };
+
+  const handleRenameProfessor = (
+    nomeAntigo: string,
+    nomeNovo: string,
+    emailNovo: string
+  ) => {
+    const result = renameProfessor(
+      { registros, emailEntries, controle },
+      nomeAntigo,
+      nomeNovo,
+      emailNovo
+    );
+    setRegistros(result.registros);
+    setEmailEntries(result.emailEntries);
+    setControle(result.controle);
+    setSelProfessores((prev) =>
+      prev?.map((prof) =>
+        normalizar(prof) === normalizar(nomeAntigo) ? nomeNovo : prof
+      ) ?? prev
+    );
+    return {
+      aulasAtualizadas: result.aulasAtualizadas,
+      merged: result.merged,
+    };
   };
 
   const handleMarkSent = (nomeOriginal: string, email: string) => {
@@ -1666,6 +1692,7 @@ export default function App() {
             canEdit={isEditUnlocked}
             onRequestUnlock={() => setPasswordModalOpen(true)}
             onUpdateEmailEntries={setEmailEntries}
+            onRenameProfessor={handleRenameProfessor}
             onFilterProfessorInGrid={(prof) => {
               setSelProfessores([prof]);
               setActiveTab('grade');

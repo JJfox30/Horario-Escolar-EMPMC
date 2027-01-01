@@ -1,4 +1,4 @@
-import { EmailEntry } from '../types/schedule';
+import { ControleRegistro, EmailEntry, RegistroAula } from '../types/schedule';
 import { normalizar } from './scheduleParser';
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
@@ -136,4 +136,109 @@ export function parseListaProfessores(
     });
 
   return { entries, importados: importedKeys.size, ignorados };
+}
+
+
+export interface RenameProfessorResult {
+  registros: RegistroAula[];
+  emailEntries: EmailEntry[];
+  controle: Record<string, ControleRegistro>;
+  aulasAtualizadas: number;
+  merged: boolean;
+}
+
+function parseControleDate(value: string): number {
+  const match = String(value || '').match(
+    /^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?/
+  );
+  if (!match) return 0;
+  return new Date(
+    Number(match[3]),
+    Number(match[2]) - 1,
+    Number(match[1]),
+    Number(match[4] || 0),
+    Number(match[5] || 0)
+  ).getTime();
+}
+
+/**
+ * Edita o registro completo do professor: cadastro/e-mail, todas as aulas
+ * dele na grade e o controle de envio. Se o novo nome já existir, os dois
+ * registros são unidos (a interface confirma antes de chamar).
+ */
+export function renameProfessor(
+  input: {
+    registros: RegistroAula[];
+    emailEntries: EmailEntry[];
+    controle: Record<string, ControleRegistro>;
+  },
+  nomeAntigo: string,
+  nomeNovo: string,
+  emailNovo: string
+): RenameProfessorResult {
+  const oldName = String(nomeAntigo || '').trim().replace(/\s+/g, ' ');
+  const newName = String(nomeNovo || '').trim().replace(/\s+/g, ' ');
+  const newEmail = String(emailNovo || '').trim().toLowerCase();
+  const oldKey = normalizar(oldName);
+  const newKey = normalizar(newName);
+  const merged =
+    oldKey !== newKey &&
+    (input.emailEntries.some((entry) => normalizar(entry.nome) === newKey) ||
+      input.registros.some(
+        (registro) =>
+          registro.tipo !== 'especial' &&
+          normalizar(registro.professor) === newKey
+      ));
+
+  let aulasAtualizadas = 0;
+  const registros = input.registros.map((registro) => {
+    if (
+      registro.tipo === 'especial' ||
+      normalizar(registro.professor) !== oldKey
+    ) {
+      return registro;
+    }
+    aulasAtualizadas += 1;
+    let textoOriginal = registro.textoOriginal;
+    if (textoOriginal) {
+      const salaMatch = textoOriginal.match(/^(.*?)\s*(\([^)]+\))\s*$/);
+      const base = salaMatch ? salaMatch[1].trim() : textoOriginal.trim();
+      textoOriginal =
+        normalizar(base) === oldKey
+          ? `${newName}${salaMatch ? ` ${salaMatch[2]}` : ''}`
+          : `${newName}${registro.salaRef ? ` (${registro.salaRef})` : ''}`;
+    }
+    return { ...registro, professor: newName, textoOriginal };
+  });
+
+  const emailEntries = upsertProfessor(
+    input.emailEntries.filter(
+      (entry) =>
+        normalizar(entry.nome) !== oldKey && normalizar(entry.nome) !== newKey
+    ),
+    newName,
+    newEmail
+  );
+
+  const controle = { ...input.controle };
+  const oldControle = controle[oldKey];
+  const newControle = controle[newKey];
+  if (oldKey !== newKey) delete controle[oldKey];
+  if (oldControle || newControle) {
+    const escolhido =
+      oldControle && newControle
+        ? parseControleDate(oldControle.dataEnvio) >=
+          parseControleDate(newControle.dataEnvio)
+          ? oldControle
+          : newControle
+        : oldControle || newControle!;
+    controle[newKey] = {
+      ...escolhido,
+      chaveNormalizada: newKey,
+      nomeOriginal: newName,
+      email: newEmail || escolhido.email,
+    };
+  }
+
+  return { registros, emailEntries, controle, aulasAtualizadas, merged };
 }
