@@ -26,6 +26,7 @@ import {
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
+  EscolaConfig,
   FeriadoItem,
   RegistroAula,
 } from './types/schedule';
@@ -37,13 +38,23 @@ import {
 import {
   aggregateDados,
   capitalize,
+  escolaTitulo,
   getHorarioAula,
   getLabelDia,
   getTodayScheduleStatus,
+  horarioEscolarTitulo,
   normalizar,
-  ORDEM_DIAS_PLAN,
+  ordemDiaIndex,
   parseCellToRegistro,
+  setActiveEscolaConfig,
 } from './utils/scheduleParser';
+import {
+  cloneEscolaConfig,
+  DEFAULT_ESCOLA_CONFIG,
+  ESCOLA_CONFIG_STORAGE_KEY,
+  readEscolaConfig,
+  sanitizeEscolaConfig,
+} from './utils/escolaConfig';
 import { exportScheduleToPDF } from './utils/pdfExporter';
 import {
   consumeAuthReturnTab,
@@ -63,6 +74,7 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { PasswordModal } from './components/PasswordModal';
 import { ProfessorWorkloadModal } from './components/ProfessorWorkloadModal';
 import { GoogleSheetsModalTab } from './components/GoogleSheetsModal';
+import { EscolaApplyPayload, SchoolSettingsView } from './components/SchoolSettingsView';
 import { IOSInstallModal, PWAStatusBanners } from './components/PWAInstallBanner';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
@@ -70,7 +82,7 @@ import {
   ScheduleConflict,
 } from './components/ConflictAuditPanel';
 
-type TabKey = 'grade' | 'professores' | 'feriados' | 'workspace';
+type TabKey = 'grade' | 'professores' | 'feriados' | 'workspace' | 'escola';
 
 const STORAGE_KEYS = {
   registros: 'empmc_2026_registros_v1',
@@ -119,7 +131,8 @@ export default function App() {
         urlTab === 'grade' ||
         urlTab === 'professores' ||
         urlTab === 'feriados' ||
-        urlTab === 'workspace'
+        urlTab === 'workspace' ||
+        urlTab === 'escola'
       ) {
         return urlTab;
       }
@@ -274,6 +287,12 @@ export default function App() {
     };
   });
 
+  const [escolaConfig, setEscolaConfig] = useState<EscolaConfig>(() =>
+    readEscolaConfig()
+  );
+  // Keep parser/export helpers in sync with the configured school.
+  setActiveEscolaConfig(escolaConfig);
+
   // Persist domain data locally
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.registros, JSON.stringify(registros));
@@ -290,6 +309,13 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(dispatchConfig));
   }, [dispatchConfig]);
+  useEffect(() => {
+    localStorage.setItem(
+      ESCOLA_CONFIG_STORAGE_KEY,
+      JSON.stringify(escolaConfig)
+    );
+    document.title = horarioEscolarTitulo(escolaConfig);
+  }, [escolaConfig]);
 
   // Google Workspace Auth state (token strictly in memory)
   const [user, setUser] = useState<User | null>(null);
@@ -370,7 +396,10 @@ export default function App() {
 
   const [gradeSummaryProf, setGradeSummaryProf] = useState<string | null>(null);
 
-  const dados = useMemo(() => aggregateDados(registros), [registros]);
+  const dados = useMemo(
+    () => aggregateDados(registros, escolaConfig),
+    [registros, escolaConfig]
+  );
 
   // Filters state (null = all selected)
   const [selDias, setSelDias] = useState<string[] | null>(null);
@@ -389,8 +418,15 @@ export default function App() {
   }, []);
 
   const todayStatus = useMemo(
-    () => getTodayScheduleStatus(feriados, dados.dias, dados.horarios, nowDate),
-    [feriados, dados.dias, dados.horarios, nowDate]
+    () =>
+      getTodayScheduleStatus(
+        feriados,
+        dados.dias,
+        dados.horarios,
+        nowDate,
+        escolaConfig
+      ),
+    [feriados, dados.dias, dados.horarios, nowDate, escolaConfig]
   );
 
   // Live conflict audit across all schedule entries
@@ -474,30 +510,45 @@ export default function App() {
       (selSalas !== null && selSalas.length < salasDisponiveis.length);
 
     const turmasComDados = new Set(filtrado.map((r) => r.turma.trim()));
-    const turmasVisiveis = hasActiveFilter
-      ? dados.turmas.filter((t) => turmasComDados.has(t))
-      : dados.turmas;
+    // Configured turmas/dias/horários stay visible even when empty (new
+    // school/year), unless another filter narrows the grade to records.
+    const turmasVisiveis = selTurmas
+      ? dados.turmas.filter((t) => selTurmas.includes(t))
+      : hasActiveFilter
+        ? dados.turmas.filter((t) => turmasComDados.has(t))
+        : dados.turmas;
 
     const diasSet = new Set(filtrado.map((r) => r.dia.trim()));
     const horsSet = new Set(filtrado.map((r) => r.horario.trim()));
 
-    const diasUsados = Array.from(diasSet).sort((a, b) => {
-      let ai = ORDEM_DIAS_PLAN.findIndex(
-        (d) => normalizar(d) === normalizar(a)
-      );
-      let bi = ORDEM_DIAS_PLAN.findIndex(
-        (d) => normalizar(d) === normalizar(b)
-      );
-      if (ai < 0) ai = 99;
-      if (bi < 0) bi = 99;
+    const diasBase = selDias
+      ? dados.dias.filter((d) => selDias.includes(d))
+      : hasActiveFilter
+        ? Array.from(diasSet)
+        : dados.dias;
+    const diasUsados = [...diasBase].sort((a, b) => {
+      const ai = ordemDiaIndex(a, escolaConfig);
+      const bi = ordemDiaIndex(b, escolaConfig);
       return sortCol === 'dia' && sortDir === 'desc' ? bi - ai : ai - bi;
     });
 
-    const horariosUsados = Array.from(horsSet).sort((a, b) =>
-      sortCol === 'horario' && sortDir === 'desc'
-        ? b.localeCompare(a)
-        : a.localeCompare(b)
+    const horariosBase = selHorarios
+      ? dados.horarios.filter((h) => selHorarios.includes(h))
+      : hasActiveFilter
+        ? Array.from(horsSet)
+        : dados.horarios;
+    const horarioOrder = new Map(
+      escolaConfig.horarios.map((h, i) => [normalizar(h.rotulo), i])
     );
+    const horariosUsados = [...horariosBase].sort((a, b) => {
+      const ai = horarioOrder.get(normalizar(a)) ?? 999;
+      const bi = horarioOrder.get(normalizar(b)) ?? 999;
+      const cmp =
+        ai !== bi
+          ? ai - bi
+          : a.localeCompare(b, 'pt-BR', { numeric: true });
+      return sortCol === 'horario' && sortDir === 'desc' ? -cmp : cmp;
+    });
 
     return {
       filtrado,
@@ -518,6 +569,7 @@ export default function App() {
     selSalas,
     salasDisponiveis,
     dados,
+    escolaConfig,
     sortCol,
     sortDir,
   ]);
@@ -757,6 +809,18 @@ export default function App() {
     });
   };
 
+  const handleApplyEscola = (payload: EscolaApplyPayload) => {
+    const clean = sanitizeEscolaConfig(payload.config);
+    setActiveEscolaConfig(clean);
+    setEscolaConfig(clean);
+    setRegistros(payload.registros);
+    if (payload.emails) setEmailEntries(payload.emails);
+    if (payload.feriados) setFeriados(payload.feriados);
+    if (payload.dispatchConfig) setDispatchConfig(payload.dispatchConfig);
+    if (payload.limparControle) setControle({});
+    limparFiltros();
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* Top Bar — 3-Zone Contract */}
@@ -777,7 +841,7 @@ export default function App() {
               height={28}
               className="w-7 h-7 rounded-md shrink-0 shadow-2xs"
             />
-            <span>EMPMC 2026</span>
+            <span>{escolaTitulo(escolaConfig)}</span>
           </a>
 
           <nav className="order-3 sm:order-2 w-full sm:w-auto flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar border-t border-slate-100 dark:border-slate-800 sm:border-t-0 pt-1 sm:pt-0">
@@ -787,6 +851,7 @@ export default function App() {
                 { key: 'professores', label: 'Professores' },
                 { key: 'feriados', label: 'Feriados' },
                 { key: 'workspace', label: 'Envios & Agenda' },
+                { key: 'escola', label: 'Escola' },
               ] as { key: TabKey; label: string }[]
             ).map((item) => {
               const active = activeTab === item.key;
@@ -813,7 +878,7 @@ export default function App() {
                 type="button"
                 onClick={pwa.promptInstall}
                 className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                title="Instalar EMPMC 2026 no dispositivo"
+                title={`Instalar ${escolaTitulo(escolaConfig)} no dispositivo`}
               >
                 <Download className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Instalar App</span>
@@ -1039,7 +1104,7 @@ export default function App() {
             {/* Print-only Header */}
             <div className="hidden print-only mb-3">
               <h1 className="text-lg font-bold text-slate-900">
-                Horário Escolar — EMPMC 2026
+                {horarioEscolarTitulo(escolaConfig)}
               </h1>
               <p className="text-xs text-slate-600">
                 Turmas: {filteredResult.turmasVisiveis.join(' · ')}
@@ -1493,6 +1558,7 @@ export default function App() {
             feriados={feriados}
             controle={controle}
             dispatchConfig={dispatchConfig}
+            escolaConfig={escolaConfig}
             canEdit={isEditUnlocked}
             isDark={isDark}
             onRequestUnlock={() => setPasswordModalOpen(true)}
@@ -1504,10 +1570,95 @@ export default function App() {
               emails: nextEmails,
               feriados: nextFeriados,
             }) => {
-              if (nextReg) setRegistros(nextReg);
+              if (nextReg) {
+                setRegistros(nextReg);
+                // Spreadsheet may introduce new turmas/dias/horários:
+                // add them to the school configuration (never remove).
+                setEscolaConfig((prev) => {
+                  const next = cloneEscolaConfig(prev);
+                  const addTurma = (nome: string) => {
+                    if (
+                      nome &&
+                      !next.turmas.some(
+                        (t) => normalizar(t.nome) === normalizar(nome)
+                      )
+                    ) {
+                      next.turmas.push({
+                        id: `turma-${normalizar(nome).toLowerCase()}-${next.turmas.length + 1}`,
+                        nome,
+                      });
+                    }
+                  };
+                  const addDia = (nome: string) => {
+                    if (
+                      nome &&
+                      !next.dias.some(
+                        (d) => normalizar(d.nome) === normalizar(nome)
+                      )
+                    ) {
+                      const known = DEFAULT_ESCOLA_CONFIG.dias.find(
+                        (d) => normalizar(d.nome) === normalizar(nome)
+                      );
+                      next.dias.push(
+                        known
+                          ? { ...known }
+                          : {
+                              id: `dia-${next.dias.length + 1}`,
+                              nome,
+                              label: nome,
+                              diaNum: Math.min(6, next.dias.length + 1),
+                            }
+                      );
+                    }
+                  };
+                  const addHorario = (rotulo: string) => {
+                    if (
+                      rotulo &&
+                      !next.horarios.some(
+                        (h) => normalizar(h.rotulo) === normalizar(rotulo)
+                      )
+                    ) {
+                      const known = DEFAULT_ESCOLA_CONFIG.horarios.find(
+                        (h) => normalizar(h.rotulo) === normalizar(rotulo)
+                      );
+                      next.horarios.push(
+                        known
+                          ? { ...known }
+                          : {
+                              id: `horario-${next.horarios.length + 1}`,
+                              rotulo,
+                              inicio: '07:00',
+                              fim: '07:50',
+                            }
+                      );
+                    }
+                  };
+                  nextReg.forEach((r) => {
+                    addTurma(r.turma.trim());
+                    addDia(r.dia.trim());
+                    addHorario(r.horario.trim());
+                  });
+                  const clean = sanitizeEscolaConfig(next);
+                  setActiveEscolaConfig(clean);
+                  return clean;
+                });
+                limparFiltros();
+              }
               if (nextEmails) setEmailEntries(nextEmails);
               if (nextFeriados) setFeriados(nextFeriados);
             }}
+          />
+        )}
+        {activeTab === 'escola' && (
+          <SchoolSettingsView
+            config={escolaConfig}
+            registros={registros}
+            emailEntries={emailEntries}
+            feriados={feriados}
+            dispatchConfig={dispatchConfig}
+            canEdit={isEditUnlocked}
+            onRequestUnlock={() => setPasswordModalOpen(true)}
+            onApply={handleApplyEscola}
           />
         )}
       </main>
@@ -1540,7 +1691,11 @@ export default function App() {
         confirmLabel="Restaurar Grade"
         variant="danger"
         onConfirm={() => {
+          const clean = cloneEscolaConfig(DEFAULT_ESCOLA_CONFIG);
+          setActiveEscolaConfig(clean);
+          setEscolaConfig(clean);
           setRegistros(getDefaultRegistros());
+          limparFiltros();
           setConfirmRestoreSchedule(false);
         }}
         onCancel={() => setConfirmRestoreSchedule(false)}

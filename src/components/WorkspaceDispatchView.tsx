@@ -18,12 +18,14 @@ import {
   DispatchConfig,
   DispatchLogEntry,
   EmailEntry,
+  EscolaConfig,
   FeriadoItem,
   RegistroAula,
 } from '../types/schedule';
 import {
   buildDadosFromMatrix,
   buildEmailHtml,
+  horarioEscolarTitulo,
   buildFeriadosSet,
   buscarEmailProf,
   capitalize,
@@ -71,6 +73,7 @@ interface WorkspaceDispatchViewProps {
   feriados: FeriadoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;
+  escolaConfig: EscolaConfig;
   canEdit: boolean;
   isDark?: boolean;
   onRequestUnlock: () => void;
@@ -107,6 +110,7 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
   feriados,
   controle,
   dispatchConfig,
+  escolaConfig,
   canEdit,
   isDark = false,
   onRequestUnlock,
@@ -135,7 +139,7 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
 
   // Google Sheets export state
   const [exportMode, setExportMode] = useState<'new' | 'existing'>('new');
-  const [exportTitle, setExportTitle] = useState('Horário Escolar — EMPMC 2026');
+  const [exportTitle, setExportTitle] = useState(() => horarioEscolarTitulo(escolaConfig));
   const [exportExistingInput, setExportExistingInput] = useState('');
   const [exportTabTitle, setExportTabTitle] = useState('Grade Horária');
   const [exportIncludeEspeciais, setExportIncludeEspeciais] = useState(true);
@@ -275,6 +279,7 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
     setSheetLoading(true);
     try {
       let importedRegistros: RegistroAula[] | undefined;
+      let novasTurmas: string[] = [];
       let importedEmails: EmailEntry[] | undefined;
       let importedFeriados: FeriadoItem[] | undefined;
 
@@ -283,6 +288,13 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
         const parsed = buildDadosFromMatrix(vals);
         if (parsed.erro) throw new Error(parsed.erro);
         importedRegistros = parsed.registros;
+        novasTurmas = parsed.turmas.filter(
+          (t) =>
+            !escolaConfig.turmas.some(
+              (ct) => normalizar(ct.nome) === normalizar(t)
+            ) &&
+            importedRegistros?.some((r) => normalizar(r.turma) === normalizar(t))
+        );
       }
       if (tabEmail) {
         const vals = await fetchSheetValues(id, tabEmail, token);
@@ -301,7 +313,7 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
 
       setSheetMessage({
         type: 'ok',
-        text: `Importação concluída: ${importedRegistros?.length ?? 0} aulas, ${importedEmails?.length ?? 0} emails, ${importedFeriados?.length ?? 0} feriados.`,
+        text: `Importação concluída: ${importedRegistros?.length ?? 0} aulas, ${importedEmails?.length ?? 0} emails, ${importedFeriados?.length ?? 0} feriados.${novasTurmas.length ? ` Novas turmas criadas na configuração: ${novasTurmas.join(', ')}.` : ''}`,
       });
     } catch (err) {
       setSheetMessage({
@@ -454,7 +466,7 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
           await sendGmailHtmlMessage(
             token,
             p.email,
-            'Seu Horário Escolar — EMPMC 2026',
+            `Seu ${horarioEscolarTitulo(escolaConfig)}`,
             htmlBody
           );
           onMarkSent(p.nomeOriginal, p.email);
@@ -592,7 +604,7 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
           </button>
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          O aplicativo já vem carregado com a grade completa da EMPMC 2026 e os feriados de 2026–2027. Caso queira sincronizar com uma planilha do Google Drive, cole o link ou ID abaixo.
+          O aplicativo já vem carregado com a grade completa da EMPMC 2026 e os feriados de 2026–2027; na aba Escola você configura outra escola/ano. Caso queira sincronizar com uma planilha do Google Drive, cole o link ou ID abaixo. Turmas novas da planilha são criadas automaticamente na configuração.
         </p>
 
         <div className="flex flex-wrap gap-3">
@@ -773,7 +785,7 @@ export const WorkspaceDispatchView: React.FC<WorkspaceDispatchViewProps> = ({
                 type="text"
                 value={exportTitle}
                 onChange={(e) => setExportTitle(e.target.value)}
-                placeholder="Horário Escolar — EMPMC 2026"
+                placeholder={horarioEscolarTitulo(escolaConfig)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
               />
             </div>

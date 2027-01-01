@@ -13,7 +13,7 @@ import {
   capitalize,
   getLabelDia,
   normalizar,
-  ORDEM_DIAS_PLAN,
+  getConfigDias,
 } from '../utils/scheduleParser';
 
 interface ProfessorWorkloadModalProps {
@@ -70,7 +70,7 @@ export const ProfessorWorkloadModal: React.FC<ProfessorWorkloadModalProps> = ({
       a[0].localeCompare(b[0])
     );
 
-    const diasOrdenados = ORDEM_DIAS_PLAN.map((d) => getLabelDia(d))
+    const diasOrdenados = getConfigDias().map((d) => getLabelDia(d))
       .filter((label) => porDia[label])
       .map((label) => ({ label, count: porDia[label] }));
 

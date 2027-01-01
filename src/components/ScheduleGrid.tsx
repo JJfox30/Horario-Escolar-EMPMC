@@ -6,7 +6,7 @@ import {
   getHorarioAula,
   getLabelDia,
   normalizar,
-  ORDEM_DIAS_PLAN,
+  ordemDiaIndex,
 } from '../utils/scheduleParser';
 import { ScheduleConflict } from './ConflictAuditPanel';
 
@@ -101,10 +101,8 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
   }
 
   const getDiaIndex = (dia: string) => {
-    const idx = ORDEM_DIAS_PLAN.findIndex(
-      (d) => normalizar(d) === normalizar(dia)
-    );
-    return idx >= 0 ? idx % 5 : 0;
+    const idx = ordemDiaIndex(dia);
+    return idx >= 0 && idx < 999 ? idx % 7 : 0;
   };
 
   const renderSortIcon = (col: 'dia' | 'horario') => {

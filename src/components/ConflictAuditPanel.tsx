@@ -14,7 +14,7 @@ import {
   getHorarioAula,
   getLabelDia,
   normalizar,
-  ORDEM_DIAS_PLAN,
+  ordemDiaIndex,
 } from '../utils/scheduleParser';
 
 export interface ScheduleConflict {
@@ -188,8 +188,8 @@ export function detectScheduleConflicts(
 
   // Sort chronologically by day, period, and type (professor first)
   conflicts.sort((a, b) => {
-    const da = ORDEM_DIAS_PLAN.findIndex((d) => normalizar(d) === normalizar(a.dia));
-    const db = ORDEM_DIAS_PLAN.findIndex((d) => normalizar(d) === normalizar(b.dia));
+    const da = ordemDiaIndex(a.dia);
+    const db = ordemDiaIndex(b.dia);
     if (da !== db) return (da < 0 ? 99 : da) - (db < 0 ? 99 : db);
     const ha = a.horario.localeCompare(b.horario);
     if (ha !== 0) return ha;
