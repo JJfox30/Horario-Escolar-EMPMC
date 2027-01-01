@@ -122,10 +122,17 @@ function sanitizeFeriados(value: unknown): FeriadoItem[] {
   return value
     .map((item, index) => {
       const raw = asRecord(item);
+      const tipo = cleanText(raw.tipo);
       return {
         id: cleanText(raw.id, `feriado-${index + 1}`),
         dataBR: cleanText(raw.dataBR),
         descricao: cleanText(raw.descricao),
+        ...(tipo === 'feriado' ||
+        tipo === 'recesso' ||
+        tipo === 'marco' ||
+        tipo === 'condicional'
+          ? { tipo: tipo as NonNullable<FeriadoItem['tipo']> }
+          : {}),
       };
     })
     .filter((item) => item.dataBR && item.descricao);

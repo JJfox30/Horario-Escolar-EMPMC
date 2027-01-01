@@ -2,13 +2,18 @@ import React, { useState } from 'react';
 import { CalendarOff, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { FeriadoItem } from '../types/schedule';
 import { parseDataBR } from '../utils/scheduleParser';
+import { isDataSemAula } from '../utils/calendarioEscolar2027';
 import { ConfirmModal } from './ConfirmModal';
 
 interface HolidaysViewProps {
   feriados: FeriadoItem[];
   canEdit: boolean;
   onRequestUnlock: () => void;
-  onAddFeriado: (dataBR: string, descricao: string) => void;
+  onAddFeriado: (
+    dataBR: string,
+    descricao: string,
+    tipo: NonNullable<FeriadoItem['tipo']>
+  ) => void;
   onRemoveFeriado: (id: string) => void;
   onRestoreDefaults: () => void;
 }
@@ -23,6 +28,8 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
 }) => {
   const [dateInput, setDateInput] = useState('');
   const [descInput, setDescInput] = useState('');
+  const [tipoInput, setTipoInput] =
+    useState<NonNullable<FeriadoItem['tipo']>>('recesso');
   const [error, setError] = useState('');
   const [confirmRestore, setConfirmRestore] = useState(false);
 
@@ -45,7 +52,7 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
       setError('Esta data já está cadastrada na lista de feriados.');
       return;
     }
-    onAddFeriado(dataBR, descInput.trim());
+    onAddFeriado(dataBR, descInput.trim(), tipoInput);
     setDateInput('');
     setDescInput('');
   };
@@ -55,10 +62,10 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Feriados e Recessos Escolares (EXDATE)
+            Calendário escolar — feriados, recessos e marcos
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-            {feriados.length} datas cadastradas · Descontadas automaticamente ao criar eventos recorrentes no Google Agenda
+            {feriados.length} datas cadastradas · {feriados.filter(isDataSemAula).length} sem aula são descontadas no Google Agenda; marcos e datas condicionais só aparecem no calendário
           </p>
         </div>
         {canEdit ? (
@@ -68,7 +75,7 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
-            Restaurar Padrão (2026–2027)
+            Restaurar padrão 2026–2027
           </button>
         ) : (
           <button
@@ -79,6 +86,14 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
             Desbloquear para editar
           </button>
         )}
+      </div>
+
+      <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+        <strong>Calendário 2027 (SMED/BH):</strong> ano letivo de 11/02 a
+        21/12/2027, com recessos e férias coletivas já cadastrados. A
+        orientação prevê 7 sábados letivos (3 para assembleias), mas ainda
+        não informa as datas; quando a escola divulgar, cadastre cada sábado
+        aqui e na grade.
       </div>
 
       {canEdit && (
@@ -117,12 +132,33 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
               className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
             />
           </div>
+          <div className="w-full sm:w-auto">
+            <label
+              htmlFor="feriado-tipo"
+              className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+            >
+              Tipo
+            </label>
+            <select
+              id="feriado-tipo"
+              value={tipoInput}
+              onChange={(e) =>
+                setTipoInput(e.target.value as NonNullable<FeriadoItem['tipo']>)
+              }
+              className="w-full sm:w-auto px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
+            >
+              <option value="recesso">Recesso (sem aula)</option>
+              <option value="feriado">Feriado (sem aula)</option>
+              <option value="marco">Marco (com aula)</option>
+              <option value="condicional">Condicional (conferir)</option>
+            </select>
+          </div>
           <button
             type="submit"
             className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Adicionar Feriado
+            Adicionar data
           </button>
           {error && (
             <p className="w-full text-xs text-red-600 dark:text-red-400 font-medium">
@@ -148,6 +184,7 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
                   <th className="px-3.5 sm:px-4 py-3 whitespace-nowrap">Data</th>
                   <th className="px-3.5 sm:px-4 py-3 whitespace-nowrap">Dia da Semana</th>
                   <th className="px-3.5 sm:px-4 py-3">Descrição</th>
+                  <th className="px-3.5 sm:px-4 py-3 whitespace-nowrap">Tipo</th>
                   {canEdit && <th className="px-3.5 sm:px-4 py-3 text-right w-20">Remover</th>}
                 </tr>
               </thead>
@@ -170,6 +207,25 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
                     </td>
                     <td className="px-4 py-2.5 text-slate-800 dark:text-slate-200">
                       {f.descricao}
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold ${
+                          isDataSemAula(f)
+                            ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300'
+                            : f.tipo === 'condicional'
+                              ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                              : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                        }`}
+                      >
+                        {f.tipo === 'marco'
+                          ? 'Marco'
+                          : f.tipo === 'condicional'
+                            ? 'Condicional'
+                            : f.tipo === 'recesso'
+                              ? 'Recesso'
+                              : 'Feriado'}
+                      </span>
                     </td>
                     {canEdit && (
                       <td className="px-4 py-2.5 text-right">
@@ -194,8 +250,8 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
 
       <ConfirmModal
         open={confirmRestore}
-        title="Restaurar feriados padrão?"
-        description="Isso substituirá sua lista atual pelos 27 feriados oficiais de 2026 e 2027 definidos no script original."
+        title="Restaurar calendário padrão?"
+        description="Isso substituirá sua lista atual pelo calendário padrão de 2026–2027, incluindo feriados, recessos e marcos de 2027 da orientação da SMED/BH."
         confirmLabel="Restaurar Padrão"
         onConfirm={() => {
           onRestoreDefaults();

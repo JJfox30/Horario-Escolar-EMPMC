@@ -73,6 +73,7 @@ import {
 } from './utils/escolasStore';
 import { renameProfessor } from './utils/professoresCadastro';
 import { renameMateria } from './utils/materiasCadastro';
+import { mergeCalendarioEscolar2027 } from './utils/calendarioEscolar2027';
 import { exportScheduleToPDF } from './utils/pdfExporter';
 import {
   consumeAuthReturnTab,
@@ -108,6 +109,7 @@ const STORAGE_KEYS = {
   emails: 'empmc_2026_emails_v1',
   materias: 'horario_escolar_materias_v1',
   feriados: 'empmc_2026_feriados_v1',
+  migCalendario2027: 'horario_escolar_mig_calendario_2027_v1',
   controle: 'empmc_2026_controle_v1',
   config: 'empmc_2026_dispatch_cfg_v1',
   theme: 'empmc_2026_theme_v1',
@@ -316,9 +318,24 @@ export default function App() {
     };
   };
 
-  const [escolasState, setEscolasState] = useState<EscolasState>(() =>
-    loadEscolasState(localStorage, loadLegacyPacote)
-  );
+  const [escolasState, setEscolasState] = useState<EscolasState>(() => {
+    const loaded = loadEscolasState(localStorage, loadLegacyPacote);
+    try {
+      if (localStorage.getItem(STORAGE_KEYS.migCalendario2027)) return loaded;
+      const migrated: EscolasState = {
+        ...loaded,
+        escolas: loaded.escolas.map((escola) => ({
+          ...escola,
+          feriados: mergeCalendarioEscolar2027(escola.feriados),
+        })),
+      };
+      localStorage.setItem(STORAGE_KEYS.migCalendario2027, '1');
+      saveEscolasState(localStorage, migrated);
+      return migrated;
+    } catch {
+      return loaded;
+    }
+  });
   const escolaInicial = getEscolaAtiva(escolasState);
 
   const [registros, setRegistros] = useState<RegistroAula[]>(() =>
@@ -1112,7 +1129,7 @@ export default function App() {
                 { key: 'grade', label: 'Grade Horária' },
                 { key: 'professores', label: 'Professores' },
                 { key: 'materias', label: 'Matérias' },
-                { key: 'feriados', label: 'Feriados' },
+                { key: 'feriados', label: 'Calendário' },
                 { key: 'workspace', label: 'Envios & Agenda' },
                 { key: 'escola', label: 'Escola' },
               ] as { key: TabKey; label: string }[]
@@ -1768,10 +1785,10 @@ export default function App() {
             feriados={feriados}
             canEdit={isEditUnlocked}
             onRequestUnlock={() => setPasswordModalOpen(true)}
-            onAddFeriado={(dataBR, descricao) =>
+            onAddFeriado={(dataBR, descricao, tipo) =>
               setFeriados((prev) => [
                 ...prev,
-                { id: `f-${Date.now()}`, dataBR, descricao },
+                { id: `f-${Date.now()}`, dataBR, descricao, tipo },
               ])
             }
             onRemoveFeriado={(id) =>
