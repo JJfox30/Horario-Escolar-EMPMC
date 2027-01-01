@@ -133,6 +133,11 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
 }) => {
   const [draft, setDraft] = useState<EscolaConfig>(() => cloneEscolaConfig(config));
   const [message, setMessage] = useState<{ type: 'ok' | 'erro'; text: string } | null>(null);
+  const [schoolMessage, setSchoolMessage] = useState<{
+    type: 'ok' | 'erro';
+    text: string;
+  } | null>(null);
+  const [pendingRenameId, setPendingRenameId] = useState<string | null>(null);
   const [pendingSave, setPendingSave] = useState<{
     config: EscolaConfig;
     registros: RegistroAula[];
@@ -174,7 +179,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         nomeEscola: copia.config.nomeEscola,
         anoLetivo: copia.config.anoLetivo,
       });
-      setMessage({
+      setSchoolMessage({
         type: 'ok',
         text: 'Escola duplicada e ativada. Renomeie a cópia agora, ex.: EMPMC 2027 ou EMTC, e ajuste turmas e professores nela sem mexer na original.',
       });
@@ -183,6 +188,24 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
     // Só na chegada da cópia; escolas muda a cada sincronização.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRenameEscolaId]);
+
+  // Renomear tocado com a edição bloqueada: pede a senha e, assim que a
+  // edição é ativada, abre o campo da escola escolhida sem novo toque.
+  useEffect(() => {
+    if (!canEdit || !pendingRenameId) return;
+    const escola = escolas.find((e) => e.id === pendingRenameId);
+    setPendingRenameId(null);
+    if (!escola) return;
+    setEditingSchool({
+      id: escola.id,
+      nomeEscola: escola.config.nomeEscola,
+      anoLetivo: escola.config.anoLetivo,
+    });
+    setSchoolMessage({
+      type: 'ok',
+      text: 'Edição ativada. Altere o nome e o ano e toque em Salvar.',
+    });
+  }, [canEdit, pendingRenameId, escolas]);
 
   const counts = useMemo(() => {
     const byTurma = new Map<string, number>();
@@ -349,16 +372,69 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
     return false;
   };
 
+  const startRename = (escola: EscolaSalva) => {
+    if (!canEdit) {
+      setPendingRenameId(escola.id);
+      setSchoolMessage({
+        type: 'ok',
+        text: 'Ative a edição para renomear. Depois da senha, o campo de nome abre automaticamente.',
+      });
+      onRequestUnlock();
+      return;
+    }
+    setSchoolMessage(null);
+    setEditingSchool({
+      id: escola.id,
+      nomeEscola: escola.config.nomeEscola,
+      anoLetivo: escola.config.anoLetivo,
+    });
+  };
+
+  const saveEditingSchool = () => {
+    if (!editingSchool) return;
+    const nomeEscola = editingSchool.nomeEscola.trim();
+    if (!nomeEscola) {
+      setSchoolMessage({ type: 'erro', text: 'Informe o nome da escola.' });
+      return;
+    }
+    if (
+      !Number.isInteger(editingSchool.anoLetivo) ||
+      editingSchool.anoLetivo < 2000 ||
+      editingSchool.anoLetivo > 2100
+    ) {
+      setSchoolMessage({
+        type: 'erro',
+        text: 'Informe um ano letivo válido, entre 2000 e 2100.',
+      });
+      return;
+    }
+    onRenameEscola(editingSchool.id, nomeEscola, editingSchool.anoLetivo);
+    if (editingSchool.id === ativaId) {
+      setDraft((prev) => ({
+        ...prev,
+        nomeEscola,
+        anoLetivo: editingSchool.anoLetivo,
+      }));
+    }
+    setEditingSchool(null);
+    setSchoolMessage({
+      type: 'ok',
+      text: `Escola renomeada para ${nomeEscola} ${editingSchool.anoLetivo}.`,
+    });
+  };
+
   const attemptSwitch = (id: string) => {
     if (id === ativaId) return;
     const flush = flushDraft((payload) => onSwitchEscola(id, payload));
     if (flush.ok) onSwitchEscola(id, flush.payload);
   };
 
-  const attemptCreate = (pacote: EscolaPacote) => {
-    if (!requireEdit()) return;
+  const attemptCreate = (pacote: EscolaPacote): boolean => {
+    if (!requireEdit()) return false;
     const flush = flushDraft((payload) => onCreateEscola(pacote, payload));
-    if (flush.ok) onCreateEscola(pacote, flush.payload);
+    if (!flush.ok) return false;
+    onCreateEscola(pacote, flush.payload);
+    return true;
   };
 
   const attemptDuplicate = (id: string) => {
@@ -368,12 +444,13 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
   };
 
   const createEmptySchool = () => {
+    if (!requireEdit()) return;
     const built = buildSavePayload();
     if ('error' in built) {
-      setMessage({ type: 'erro', text: built.error });
+      setSchoolMessage({ type: 'erro', text: built.error });
       return;
     }
-    attemptCreate({
+    const created = attemptCreate({
       config: built.payload.config,
       registros: [],
       emails: manterProfessores ? emailEntries : [],
@@ -381,15 +458,18 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       controle: {},
       dispatchConfig,
     });
-    setMessage({
-      type: 'ok',
-      text: 'Nova escola criada com grade vazia e ativada. A anterior continua salva na lista.',
-    });
+    if (created) {
+      setSchoolMessage({
+        type: 'ok',
+        text: 'Nova escola criada com grade vazia e ativada. A anterior continua salva na lista.',
+      });
+    }
   };
 
   const createDefaultSchool = () => {
+    if (!requireEdit()) return;
     const padrao = createDefaultEscolaSalva();
-    attemptCreate({
+    const created = attemptCreate({
       config: padrao.config,
       registros: padrao.registros,
       emails: padrao.emails,
@@ -397,10 +477,12 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       controle: {},
       dispatchConfig: padrao.dispatchConfig,
     });
-    setMessage({
-      type: 'ok',
-      text: 'Padrão EMPMC 2026 adicionado como nova escola e ativado.',
-    });
+    if (created) {
+      setSchoolMessage({
+        type: 'ok',
+        text: 'Padrão EMPMC 2026 adicionado como nova escola e ativado.',
+      });
+    }
   };
 
   const handleImportScheduleFile = async (file: File) => {
@@ -568,7 +650,26 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
             Toque em Usar para alternar sem perder nada; alterações da escola
             ativa são salvas automaticamente.
           </p>
+          {!canEdit && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              A edição está bloqueada. Toque em Renomear ou Duplicar para
+              ativar a edição; depois da senha, a ação continua.
+            </p>
+          )}
         </div>
+
+        {schoolMessage && (
+          <div
+            role="status"
+            className={`px-3.5 py-2.5 rounded-md border text-sm ${
+              schoolMessage.type === 'ok'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300'
+            }`}
+          >
+            {schoolMessage.text}
+          </div>
+        )}
 
         <div className="space-y-2">
           {escolas.map((escola) => {
@@ -612,32 +713,49 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={!canEdit}
                       onClick={() => attemptDuplicate(escola.id)}
-                      className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
-                      title="Duplicar esta escola e renomear a cópia"
+                      className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 cursor-pointer shrink-0"
+                      title={
+                        canEdit
+                          ? 'Duplicar esta escola e renomear a cópia'
+                          : 'Ativar a edição para duplicar esta escola'
+                      }
                     >
                       <Copy className="w-3.5 h-3.5" /> Duplicar
                     </button>
                     <button
                       type="button"
-                      disabled={!canEdit}
-                      onClick={() =>
-                        setEditingSchool({
-                          id: escola.id,
-                          nomeEscola: escola.config.nomeEscola,
-                          anoLetivo: escola.config.anoLetivo,
-                        })
-                      }
+                      onClick={() => startRename(escola)}
                       className={smallButtonClass}
+                      title={
+                        canEdit
+                          ? 'Renomear esta escola'
+                          : 'Ativar a edição para renomear esta escola'
+                      }
+                      aria-label={
+                        canEdit
+                          ? `Renomear ${escola.config.nomeEscola} ${escola.config.anoLetivo}`
+                          : `Ativar a edição para renomear ${escola.config.nomeEscola} ${escola.config.anoLetivo}`
+                      }
                     >
-                      <Pencil className="w-3.5 h-3.5" /> Renomear
+                      {canEdit ? (
+                        <Pencil className="w-3.5 h-3.5" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5" />
+                      )}{' '}
+                      Renomear
                     </button>
                     <button
                       type="button"
-                      disabled={!canEdit}
-                      onClick={() => setPendingDelete(escola)}
+                      onClick={() => {
+                        if (requireEdit()) setPendingDelete(escola);
+                      }}
                       className={smallButtonClass}
+                      title={
+                        canEdit
+                          ? 'Excluir esta escola'
+                          : 'Ativar a edição para excluir esta escola'
+                      }
                     >
                       <Trash2 className="w-3.5 h-3.5" /> Excluir
                     </button>
@@ -645,70 +763,60 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
                 </div>
 
                 {isEditing && editingSchool && (
-                  <div className="grid grid-cols-[1fr_110px_auto_auto] max-sm:grid-cols-[1fr_90px_auto_auto] items-center gap-1.5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <input
-                      className={inputClass}
+                      className={`${inputClass} min-w-0 flex-1`}
                       value={editingSchool.nomeEscola}
                       autoFocus
                       onFocus={(e) => e.target.select()}
                       aria-label="Novo nome da escola"
+                      placeholder="Nome da escola"
                       onChange={(e) =>
                         setEditingSchool({
                           ...editingSchool,
                           nomeEscola: e.target.value,
                         })
                       }
-                    />
-                    <input
-                      className={inputClass}
-                      type="number"
-                      min={2000}
-                      max={2100}
-                      value={editingSchool.anoLetivo}
-                      aria-label="Novo ano letivo"
-                      onChange={(e) =>
-                        setEditingSchool({
-                          ...editingSchool,
-                          anoLetivo: Number(e.target.value),
-                        })
-                      }
-                    />
-                    <button
-                      type="button"
-                      className={smallButtonClass}
-                      onClick={() => {
-                        if (!editingSchool.nomeEscola.trim()) {
-                          setMessage({
-                            type: 'erro',
-                            text: 'Informe o nome da escola.',
-                          });
-                          return;
-                        }
-                        onRenameEscola(
-                          editingSchool.id,
-                          editingSchool.nomeEscola,
-                          editingSchool.anoLetivo
-                        );
-                        if (editingSchool.id === ativaId) {
-                          setDraft((prev) => ({
-                            ...prev,
-                            nomeEscola: editingSchool.nomeEscola.trim(),
-                            anoLetivo: editingSchool.anoLetivo,
-                          }));
-                        }
-                        setEditingSchool(null);
-                        setMessage({ type: 'ok', text: 'Escola renomeada.' });
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') saveEditingSchool();
+                        if (e.key === 'Escape') setEditingSchool(null);
                       }}
-                    >
-                      <Check className="w-3.5 h-3.5" /> Salvar
-                    </button>
-                    <button
-                      type="button"
-                      className={smallButtonClass}
-                      onClick={() => setEditingSchool(null)}
-                    >
-                      <X className="w-3.5 h-3.5" /> Cancelar
-                    </button>
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        className={`${inputClass} w-28 shrink-0`}
+                        type="number"
+                        inputMode="numeric"
+                        min={2000}
+                        max={2100}
+                        value={editingSchool.anoLetivo}
+                        aria-label="Novo ano letivo"
+                        onChange={(e) =>
+                          setEditingSchool({
+                            ...editingSchool,
+                            anoLetivo: Number(e.target.value),
+                          })
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveEditingSchool();
+                          if (e.key === 'Escape') setEditingSchool(null);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 cursor-pointer shrink-0"
+                        onClick={saveEditingSchool}
+                      >
+                        <Check className="w-3.5 h-3.5" /> Salvar
+                      </button>
+                      <button
+                        type="button"
+                        className={`${smallButtonClass} py-2`}
+                        onClick={() => setEditingSchool(null)}
+                      >
+                        <X className="w-3.5 h-3.5" /> Cancelar
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -733,7 +841,6 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={!canEdit}
               onClick={createEmptySchool}
               className={smallButtonClass}
             >
@@ -741,7 +848,6 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={!canEdit}
               onClick={createDefaultSchool}
               className={smallButtonClass}
             >
@@ -749,9 +855,8 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={!canEdit}
               onClick={() => attemptDuplicate(ativaId)}
-              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 cursor-pointer shrink-0"
             >
               <Copy className="w-3.5 h-3.5" /> Duplicar escola atual
             </button>
@@ -787,16 +892,20 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={!canEdit || Boolean(importStatus)}
-            onClick={() => importFileRef.current?.click()}
+            disabled={Boolean(importStatus)}
+            onClick={() => {
+              if (requireEdit()) importFileRef.current?.click();
+            }}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-semibold text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <FileUp className="w-4 h-4" /> PDF ou imagem da galeria
           </button>
           <button
             type="button"
-            disabled={!canEdit || Boolean(importStatus)}
-            onClick={() => importCameraRef.current?.click()}
+            disabled={Boolean(importStatus)}
+            onClick={() => {
+              if (requireEdit()) importCameraRef.current?.click();
+            }}
             className={smallButtonClass}
           >
             <Camera className="w-4 h-4" /> Fotografar com a câmera
@@ -1330,8 +1439,9 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
           </button>
           <button
             type="button"
-            disabled={!canEdit}
-            onClick={() => fileRef.current?.click()}
+            onClick={() => {
+              if (requireEdit()) fileRef.current?.click();
+            }}
             className={smallButtonClass}
           >
             <Upload className="w-3.5 h-3.5" /> Importar backup JSON
