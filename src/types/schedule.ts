@@ -74,6 +74,12 @@ export interface EmailEntry {
   email: string;
 }
 
+export interface MateriaEntry {
+  id: string;
+  nome: string;
+  sigla: string;
+}
+
 export interface ControleRegistro {
   chaveNormalizada: string;
   nomeOriginal: string;
@@ -94,6 +100,7 @@ export interface EscolaSalva {
   config: EscolaConfig;
   registros: RegistroAula[];
   emails: EmailEntry[];
+  materias: MateriaEntry[];
   feriados: FeriadoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;

@@ -6,6 +6,7 @@ import {
   Eye,
   Filter,
   Mail,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -16,6 +17,7 @@ import {
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
+  MateriaEntry,
   FeriadoItem,
   RegistroAula,
 } from '../types/schedule';
@@ -41,12 +43,18 @@ interface ProfessorsViewProps {
   professores: string[];
   coresProf: Record<string, string>;
   emailEntries: EmailEntry[];
+  materias: MateriaEntry[];
   controle: Record<string, ControleRegistro>;
   feriados: FeriadoItem[];
   dispatchConfig: DispatchConfig;
   canEdit: boolean;
   onRequestUnlock: () => void;
   onUpdateEmailEntries: (entries: EmailEntry[]) => void;
+  onRenameProfessor: (
+    nomeAntigo: string,
+    nomeNovo: string,
+    emailNovo: string
+  ) => { aulasAtualizadas: number; merged: boolean };
   onFilterProfessorInGrid: (prof: string) => void;
 }
 
@@ -55,12 +63,14 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
   professores,
   coresProf,
   emailEntries,
+  materias,
   controle,
   feriados,
   dispatchConfig,
   canEdit,
   onRequestUnlock,
   onUpdateEmailEntries,
+  onRenameProfessor,
   onFilterProfessorInGrid,
 }) => {
   const [search, setSearch] = useState('');
@@ -69,6 +79,7 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
   const [addOpen, setAddOpen] = useState(false);
   const [newProfNome, setNewProfNome] = useState('');
   const [newProfEmail, setNewProfEmail] = useState('');
+  const [newProfMateria, setNewProfMateria] = useState('');
   const [message, setMessage] = useState<{
     type: 'ok' | 'erro';
     text: string;
@@ -77,6 +88,11 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
   const [summaryProf, setSummaryProf] = useState<string | null>(null);
   const [editingProf, setEditingProf] = useState<string | null>(null);
   const [editEmailVal, setEditEmailVal] = useState('');
+  const [editingCadastro, setEditingCadastro] = useState<{
+    nomeAntigo: string;
+    nome: string;
+    email: string;
+  } | null>(null);
   const limiteAulas = dispatchConfig.limiteAulasSemanais ?? 15;
 
   const emailMap = useMemo(() => {
@@ -142,7 +158,12 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
   };
 
   const handleAddProfessor = () => {
-    const nome = newProfNome.trim().replace(/\s+/g, ' ');
+    const nomeBase = newProfNome.trim().replace(/\s+/g, ' ');
+    const nome =
+      newProfMateria &&
+      normalizar(nomeBase.split(' ')[0] || '') !== normalizar(newProfMateria)
+        ? `${newProfMateria} ${nomeBase}`
+        : nomeBase;
     const email = newProfEmail.trim().toLowerCase();
     if (!nome) {
       setMessage({ type: 'erro', text: 'Informe o nome/disciplina do professor.' });
@@ -155,6 +176,7 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
     onUpdateEmailEntries(upsertProfessor(emailEntries, nome, email));
     setNewProfNome('');
     setNewProfEmail('');
+    setNewProfMateria('');
     setAddOpen(false);
     setSearch('');
     setMessage({
@@ -170,6 +192,56 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
       emailEntries.filter((entry) => normalizar(entry.nome) !== normalizar(prof))
     );
     setMessage({ type: 'ok', text: `${capitalize(prof)} removido do cadastro.` });
+  };
+
+  const openEditCadastro = (prof: string) => {
+    if (!canEdit) {
+      onRequestUnlock();
+      return;
+    }
+    setEditingCadastro({
+      nomeAntigo: prof,
+      nome: prof,
+      email: buscarEmailProf(normalizar(prof), emailMap) || '',
+    });
+  };
+
+  const handleSaveCadastro = () => {
+    if (!editingCadastro) return;
+    const nome = editingCadastro.nome.trim().replace(/\s+/g, ' ');
+    const email = editingCadastro.email.trim().toLowerCase();
+    if (!nome) {
+      setMessage({ type: 'erro', text: 'Informe o nome/disciplina do professor.' });
+      return;
+    }
+    if (email && !emailValido(email)) {
+      setMessage({ type: 'erro', text: 'Informe um e-mail válido ou deixe o campo vazio.' });
+      return;
+    }
+    const jaExiste = todosProfessores.some(
+      (prof) =>
+        normalizar(prof) === normalizar(nome) &&
+        normalizar(prof) !== normalizar(editingCadastro.nomeAntigo)
+    );
+    if (
+      jaExiste &&
+      !window.confirm(
+        `${capitalize(nome)} já existe nesta escola. Unir os dois registros, incluindo as aulas da grade?`
+      )
+    ) {
+      return;
+    }
+    const result = onRenameProfessor(editingCadastro.nomeAntigo, nome, email);
+    setEditingCadastro(null);
+    setSearch('');
+    setMessage({
+      type: 'ok',
+      text: `${capitalize(nome)} atualizado${
+        result.aulasAtualizadas
+          ? `; ${result.aulasAtualizadas} aula(s) da grade acompanharam a edição`
+          : ''
+      }${result.merged ? '; registros unidos' : ''}.`,
+    });
   };
 
   const handleBulkImport = () => {
@@ -270,7 +342,7 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Upload className="w-4 h-4" />
-                Colar Lista de Emails
+                Colar lista de professores
               </button>
             </>
           ) : (
@@ -306,12 +378,25 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
           <p className="text-xs text-slate-500 dark:text-slate-400">
             O e-mail é opcional. O professor aparece na lista mesmo antes de ter aula na grade.
           </p>
-          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+          <div className="grid gap-2 sm:grid-cols-[11rem_1fr_1fr_auto]">
+            <select
+              value={newProfMateria}
+              onChange={(e) => setNewProfMateria(e.target.value)}
+              className="px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
+              aria-label="Matéria do professor"
+            >
+              <option value="">Matéria (opcional)</option>
+              {materias.map((materia) => (
+                <option key={materia.id} value={materia.sigla}>
+                  {materia.sigla} — {materia.nome}
+                </option>
+              ))}
+            </select>
             <input
               type="text"
               value={newProfNome}
               onChange={(e) => setNewProfNome(e.target.value)}
-              placeholder="Ex.: MAT JORDAN"
+              placeholder="Nome do professor, ex.: JORDAN"
               className="px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
               autoFocus
               onKeyDown={(e) => {
@@ -504,7 +589,15 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="grid grid-cols-5 gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => openEditCadastro(prof)}
+                  className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Editar</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setSummaryProf(prof)}
@@ -695,6 +788,15 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
+                        onClick={() => openEditCadastro(prof)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors cursor-pointer"
+                        title="Editar nome/disciplina e e-mail do professor"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Editar
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setSummaryProf(prof)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded hover:border-blue-400 dark:hover:border-blue-600 transition-colors cursor-pointer"
                         title="Resumo de carga horária semanal"
@@ -747,6 +849,90 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
           </tbody>
         </table>
       </div>
+
+      {editingCadastro && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 dark:bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Editar registro do professor"
+        >
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-lg p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Editar registro do professor
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Nome/disciplina e e-mail. Se o nome mudar, as aulas dele na grade acompanham.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingCadastro(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+                aria-label="Fechar edição"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Nome / disciplina
+                </span>
+                <input
+                  type="text"
+                  value={editingCadastro.nome}
+                  onChange={(e) =>
+                    setEditingCadastro({ ...editingCadastro, nome: e.target.value })
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveCadastro();
+                    if (e.key === 'Escape') setEditingCadastro(null);
+                  }}
+                />
+              </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  E-mail (opcional)
+                </span>
+                <input
+                  type="email"
+                  value={editingCadastro.email}
+                  onChange={(e) =>
+                    setEditingCadastro({ ...editingCadastro, email: e.target.value })
+                  }
+                  placeholder="professor@escola.edu.br"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveCadastro();
+                    if (e.key === 'Escape') setEditingCadastro(null);
+                  }}
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingCadastro(null)}
+                className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveCadastro}
+                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 cursor-pointer"
+              >
+                Salvar registro
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {previewProf && (
         <div

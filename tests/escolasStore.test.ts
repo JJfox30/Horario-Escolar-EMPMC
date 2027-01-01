@@ -293,9 +293,52 @@ describe('várias escolas salvas', () => {
     expect(reimportadas[0].emails.some((e) => e.nome === 'HIST MEL')).toBe(true);
   });
 
+  test('matérias persistem por escola, na duplicação e no backup', () => {
+    const storage = memoryStorage();
+    let state = loadEscolasState(storage, legacyPacote);
+    // Escola antiga, sem cadastro de matérias, ganha as reconhecidas da grade.
+    expect(getEscolaAtiva(state).materias.map((m) => m.sigla)).toContain('MAT');
+    expect(getEscolaAtiva(state).materias.map((m) => m.sigla)).toContain('CIE');
+
+    const nova = createEscolaSalva({
+      config: {
+        ...cloneEscolaConfig(DEFAULT_ESCOLA_CONFIG),
+        nomeEscola: 'Escola Nova',
+        anoLetivo: 2027,
+      },
+      registros: [],
+      emails: [],
+      materias: [
+        { id: 'materia-mat', nome: 'Matemática', sigla: 'MAT' },
+        { id: 'materia-rob', nome: 'Robótica', sigla: 'ROB' },
+      ],
+      feriados: [],
+      controle: {},
+      dispatchConfig: getEscolaAtiva(state).dispatchConfig,
+    });
+    state = addEscolas(state, [nova], 'last');
+    const copia = duplicateEscola(getEscolaAtiva(state));
+    expect(copia.materias).toEqual(nova.materias);
+
+    saveEscolasState(storage, state);
+    const recarregado = loadEscolasState(storage, () => {
+      throw new Error('não deveria migrar de novo');
+    });
+    expect(getEscolaAtiva(recarregado).materias).toHaveLength(2);
+
+    const payload = buildBackupPayload(getEscolaAtiva(recarregado));
+    expect(payload.materias).toHaveLength(2);
+    const reimportadas = parseBackupEscolas(payload);
+    expect(reimportadas[0].materias.map((m) => m.sigla).sort()).toEqual([
+      'MAT',
+      'ROB',
+    ]);
+  });
+
   test('padrão EMPMC continua disponível como escola nova', () => {
     const padrao = createDefaultEscolaSalva();
     expect(padrao.config.nomeEscola).toBe('EMPMC');
     expect(padrao.registros).toHaveLength(315);
+    expect(padrao.materias.length).toBeGreaterThan(0);
   });
 });
