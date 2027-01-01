@@ -36,14 +36,14 @@ export interface ExportSchedulePDFParams {
   activeFilterSummary: string[];
 }
 
-export function exportScheduleToPDF({
+export function buildSchedulePDF({
   registros,
   turmasVisiveis,
   diasUsados,
   horariosUsados,
   coresProf,
   activeFilterSummary,
-}: ExportSchedulePDFParams): void {
+}: ExportSchedulePDFParams): jsPDF {
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
@@ -240,6 +240,11 @@ export function exportScheduleToPDF({
     },
   });
 
+  return doc;
+}
+
+export function exportScheduleToPDF(params: ExportSchedulePDFParams): void {
+  const doc = buildSchedulePDF(params);
   doc.save(
     `horario-escolar-${escolaTitulo()
       .toLowerCase()

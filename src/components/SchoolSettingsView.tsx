@@ -2,19 +2,27 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Camera,
+  Check,
+  Copy,
+  FileUp,
   Download,
   Lock,
+  Pencil,
   Plus,
   RotateCcw,
   Save,
   School,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
+  ControleRegistro,
   DispatchConfig,
   EmailEntry,
   EscolaConfig,
+  EscolaSalva,
   FeriadoItem,
   RegistroAula,
 } from '../types/schedule';
@@ -25,7 +33,18 @@ import {
   validateEscolaConfig,
 } from '../utils/escolaConfig';
 import { normalizar } from '../utils/scheduleParser';
-import { getDefaultRegistros } from '../data/defaultSchedule';
+import {
+  ImportPreview,
+  ImportPreviewCell,
+  parsePositionedSchedule,
+  previewCellsToRegistros,
+} from '../utils/horarioImportParser';
+import {
+  buildBackupPayload,
+  createDefaultEscolaSalva,
+  EscolaPacote,
+  parseBackupEscolas,
+} from '../utils/escolasStore';
 import { ConfirmModal } from './ConfirmModal';
 
 export interface EscolaApplyPayload {
@@ -42,10 +61,24 @@ interface SchoolSettingsViewProps {
   registros: RegistroAula[];
   emailEntries: EmailEntry[];
   feriados: FeriadoItem[];
+  controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;
+  escolas: EscolaSalva[];
+  ativaId: string;
   canEdit: boolean;
   onRequestUnlock: () => void;
   onApply: (payload: EscolaApplyPayload) => void;
+  onSwitchEscola: (id: string, override?: EscolaApplyPayload) => void;
+  onCreateEscola: (pacote: EscolaPacote, override?: EscolaApplyPayload) => void;
+  onDuplicateEscola: (id: string, override?: EscolaApplyPayload) => void;
+  onRenameEscola: (id: string, nomeEscola: string, anoLetivo: number) => void;
+  onDeleteEscola: (id: string, override?: EscolaApplyPayload) => void;
+  onImportEscolas: (novas: EscolaSalva[], override?: EscolaApplyPayload) => void;
+  autoRenameEscolaId: string | null;
+  onAutoRenameConsumed: () => void;
+  onRegisterDraftFlush: (
+    flush: (() => { ok: boolean; payload?: EscolaApplyPayload }) | null
+  ) => void;
 }
 
 const DIAS_SEMANA = [
@@ -81,10 +114,22 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
   registros,
   emailEntries,
   feriados,
+  controle,
   dispatchConfig,
+  escolas,
+  ativaId,
   canEdit,
   onRequestUnlock,
   onApply,
+  onSwitchEscola,
+  onCreateEscola,
+  onDuplicateEscola,
+  onRenameEscola,
+  onDeleteEscola,
+  onImportEscolas,
+  autoRenameEscolaId,
+  onAutoRenameConsumed,
+  onRegisterDraftFlush,
 }) => {
   const [draft, setDraft] = useState<EscolaConfig>(() => cloneEscolaConfig(config));
   const [message, setMessage] = useState<{ type: 'ok' | 'erro'; text: string } | null>(null);
@@ -92,16 +137,52 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
     config: EscolaConfig;
     registros: RegistroAula[];
     details: string[];
+    afterApply?: (payload: EscolaApplyPayload) => void;
   } | null>(null);
-  const [pendingImport, setPendingImport] = useState<EscolaApplyPayload | null>(null);
-  const [confirmNovaEscola, setConfirmNovaEscola] = useState(false);
+  const [pendingImport, setPendingImport] = useState<EscolaSalva[] | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<EscolaSalva | null>(null);
+  const [editingSchool, setEditingSchool] = useState<{
+    id: string;
+    nomeEscola: string;
+    anoLetivo: number;
+  } | null>(null);
   const [manterProfessores, setManterProfessores] = useState(true);
-  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [importCells, setImportCells] = useState<ImportPreviewCell[]>([]);
+  const [importSourceName, setImportSourceName] = useState('');
+  const [importApplyMode, setImportApplyMode] = useState<'substituir' | 'nova'>(
+    'nova'
+  );
+  const [importNewName, setImportNewName] = useState('Horário importado');
+  const [importNewYear, setImportNewYear] = useState(config.anoLetivo);
+  const [confirmApplyImport, setConfirmApplyImport] = useState(false);
+  const importFileRef = useRef<HTMLInputElement>(null);
+  const importCameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setDraft(cloneEscolaConfig(config));
   }, [config]);
+
+  useEffect(() => {
+    if (!autoRenameEscolaId) return;
+    const copia = escolas.find((e) => e.id === autoRenameEscolaId);
+    if (copia) {
+      setEditingSchool({
+        id: copia.id,
+        nomeEscola: copia.config.nomeEscola,
+        anoLetivo: copia.config.anoLetivo,
+      });
+      setMessage({
+        type: 'ok',
+        text: 'Escola duplicada e ativada. Renomeie a cópia agora, ex.: EMPMC 2027 ou EMTC, e ajuste turmas e professores nela sem mexer na original.',
+      });
+    }
+    onAutoRenameConsumed();
+    // Só na chegada da cópia; escolas muda a cada sincronização.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRenameEscolaId]);
 
   const counts = useMemo(() => {
     const byTurma = new Map<string, number>();
@@ -115,11 +196,9 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
     return { byTurma, byDia, byHorario };
   }, [registros]);
 
-  const prepareSave = () => {
-    if (!canEdit) {
-      onRequestUnlock();
-      return;
-    }
+  const buildSavePayload = ():
+    | { payload: EscolaApplyPayload; details: string[] }
+    | { error: string } => {
     const clean = sanitizeEscolaConfig({
       ...draft,
       nomeEscola: draft.nomeEscola.trim(),
@@ -132,10 +211,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       horarios: draft.horarios.map((h) => ({ ...h, rotulo: h.rotulo.trim() })),
     });
     const error = validateEscolaConfig(clean);
-    if (error) {
-      setMessage({ type: 'erro', text: error });
-      return;
-    }
+    if (error) return { error };
 
     const turmaMap = new Map<string, string>();
     config.turmas.forEach((old) => {
@@ -169,8 +245,6 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       const turma = turmaMap.get(normalizar(r.turma));
       const dia = diaMap.get(normalizar(r.dia));
       const horario = horarioMap.get(normalizar(r.horario));
-      // Records from turmas/dias/horários outside the old configuration are
-      // kept as-is unless they match a removed item.
       const wasRemoved =
         removedTurmas.some((t) => normalizar(t.nome) === normalizar(r.turma)) ||
         removedDias.some((d) => normalizar(d.nome) === normalizar(r.dia)) ||
@@ -206,25 +280,250 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
     if (removedCount > 0) {
       details.push(`Total afetado: ${removedCount} registro(s) de aula.`);
     }
+    return { payload: { config: clean, registros: nextRegistros }, details };
+  };
 
-    if (details.length > 0) {
-      setPendingSave({ config: clean, registros: nextRegistros, details });
+  const draftDirty = JSON.stringify(draft) !== JSON.stringify(config);
+
+  /**
+   * Salva o rascunho pendente antes de trocar/criar/duplicar/importar.
+   * Retorna o payload aplicado para o App sincronizar a escola atual sem
+   * depender de estado ainda não propagado. Se houver remoção de itens com
+   * aulas, abre a confirmação e só continua depois dela (afterApply).
+   */
+  const flushDraft = (
+    afterApply?: (payload: EscolaApplyPayload) => void
+  ): { ok: boolean; payload?: EscolaApplyPayload } => {
+    if (!draftDirty) return { ok: true };
+    if (!canEdit) return { ok: true };
+    const built = buildSavePayload();
+    if ('error' in built) {
+      setMessage({ type: 'erro', text: built.error });
+      return { ok: false };
+    }
+    if (built.details.length > 0) {
+      setPendingSave({
+        config: built.payload.config,
+        registros: built.payload.registros,
+        details: built.details,
+        afterApply,
+      });
+      return { ok: false };
+    }
+    onApply(built.payload);
+    return { ok: true, payload: built.payload };
+  };
+
+  useEffect(() => {
+    onRegisterDraftFlush(() => flushDraft());
+    return () => onRegisterDraftFlush(null);
+    // flushDraft lê o rascunho atual a cada registro.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, config, registros, canEdit]);
+
+  const prepareSave = () => {
+    if (!canEdit) {
+      onRequestUnlock();
       return;
     }
-    onApply({ config: clean, registros: nextRegistros });
+    const built = buildSavePayload();
+    if ('error' in built) {
+      setMessage({ type: 'erro', text: built.error });
+      return;
+    }
+    if (built.details.length > 0) {
+      setPendingSave({
+        config: built.payload.config,
+        registros: built.payload.registros,
+        details: built.details,
+      });
+      return;
+    }
+    onApply(built.payload);
     setMessage({ type: 'ok', text: 'Configurações da escola salvas.' });
   };
 
+  const requireEdit = (): boolean => {
+    if (canEdit) return true;
+    onRequestUnlock();
+    return false;
+  };
+
+  const attemptSwitch = (id: string) => {
+    if (id === ativaId) return;
+    const flush = flushDraft((payload) => onSwitchEscola(id, payload));
+    if (flush.ok) onSwitchEscola(id, flush.payload);
+  };
+
+  const attemptCreate = (pacote: EscolaPacote) => {
+    if (!requireEdit()) return;
+    const flush = flushDraft((payload) => onCreateEscola(pacote, payload));
+    if (flush.ok) onCreateEscola(pacote, flush.payload);
+  };
+
+  const attemptDuplicate = (id: string) => {
+    if (!requireEdit()) return;
+    const flush = flushDraft((payload) => onDuplicateEscola(id, payload));
+    if (flush.ok) onDuplicateEscola(id, flush.payload);
+  };
+
+  const createEmptySchool = () => {
+    const built = buildSavePayload();
+    if ('error' in built) {
+      setMessage({ type: 'erro', text: built.error });
+      return;
+    }
+    attemptCreate({
+      config: built.payload.config,
+      registros: [],
+      emails: manterProfessores ? emailEntries : [],
+      feriados,
+      controle: {},
+      dispatchConfig,
+    });
+    setMessage({
+      type: 'ok',
+      text: 'Nova escola criada com grade vazia e ativada. A anterior continua salva na lista.',
+    });
+  };
+
+  const createDefaultSchool = () => {
+    const padrao = createDefaultEscolaSalva();
+    attemptCreate({
+      config: padrao.config,
+      registros: padrao.registros,
+      emails: padrao.emails,
+      feriados: padrao.feriados,
+      controle: {},
+      dispatchConfig: padrao.dispatchConfig,
+    });
+    setMessage({
+      type: 'ok',
+      text: 'Padrão EMPMC 2026 adicionado como nova escola e ativado.',
+    });
+  };
+
+  const handleImportScheduleFile = async (file: File) => {
+    if (!requireEdit()) return;
+    setImportStatus('Preparando a leitura do arquivo…');
+    setImportPreview(null);
+    setImportCells([]);
+    try {
+      const { extractScheduleText } = await import('../utils/horarioImport');
+      const items = await extractScheduleText(file, setImportStatus);
+      const preview = parsePositionedSchedule(items, config);
+      setImportPreview(preview);
+      setImportCells(preview.cells);
+      setImportSourceName(file.name);
+      setImportNewName('Horário importado');
+      setImportNewYear(config.anoLetivo);
+      setImportStatus(null);
+      setMessage({
+        type: preview.reconhecidas ? 'ok' : 'erro',
+        text: preview.reconhecidas
+          ? `Prévia pronta: ${preview.reconhecidas} de ${preview.total} células com aula reconhecida. Confira e corrija antes de aplicar.`
+          : 'Nenhuma aula foi reconhecida neste arquivo. Veja os avisos da prévia.',
+      });
+    } catch (err) {
+      setImportStatus(null);
+      setMessage({
+        type: 'erro',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível ler este arquivo.',
+      });
+    }
+  };
+
+  const updateImportCell = (
+    dia: string,
+    horario: string,
+    turma: string,
+    texto: string
+  ) => {
+    setImportCells((prev) =>
+      prev.map((cell) =>
+        cell.dia === dia && cell.horario === horario && cell.turma === turma
+          ? { ...cell, texto, confianca: texto.trim() ? 'alta' : 'vazia' }
+          : cell
+      )
+    );
+  };
+
+  const applyImportPreview = () => {
+    const importados = previewCellsToRegistros(importCells);
+    if (!importados.length) {
+      setMessage({
+        type: 'erro',
+        text: 'A prévia não tem nenhuma aula para aplicar.',
+      });
+      return;
+    }
+    if (importApplyMode === 'nova') {
+      if (!importNewName.trim()) {
+        setMessage({ type: 'erro', text: 'Informe o nome da nova escola.' });
+        return;
+      }
+      attemptCreate({
+        config: {
+          ...config,
+          nomeEscola: importNewName.trim(),
+          anoLetivo: importNewYear,
+        },
+        registros: importados,
+        emails: emailEntries,
+        feriados,
+        controle: {},
+        dispatchConfig,
+      });
+      return;
+    }
+    const flush = flushDraft((payload) =>
+      onApply({
+        config: payload.config,
+        registros: importados,
+        limparControle: true,
+      })
+    );
+    if (flush.ok) {
+      onApply({
+        config: flush.payload?.config || config,
+        registros: importados,
+        limparControle: true,
+      });
+    }
+    setImportPreview(null);
+    setImportCells([]);
+    setMessage({
+      type: 'ok',
+      text: `Horário importado aplicado: ${importados.length} aula(s) na grade de ${config.nomeEscola} ${config.anoLetivo}.`,
+    });
+  };
+
   const exportBackup = () => {
-    const payload = {
-      versao: 1,
-      exportadoEm: new Date().toISOString(),
-      escolaConfig: config,
+    const ativa =
+      escolas.find((e) => e.id === ativaId) ||
+      ({
+        id: ativaId,
+        config,
+        registros,
+        emails: emailEntries,
+        feriados,
+        controle,
+        dispatchConfig,
+        atualizadoEm: new Date().toISOString(),
+      } satisfies EscolaSalva);
+    // Exporta o estado atual da tela, não uma cópia atrasada da lista.
+    const payload = buildBackupPayload({
+      ...ativa,
+      config,
       registros,
       emails: emailEntries,
       feriados,
+      controle,
       dispatchConfig,
-    };
+    });
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json',
     });
@@ -242,28 +541,13 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
 
   const importBackup = async (file: File) => {
     try {
-      const parsed = JSON.parse(await file.text()) as Record<string, unknown>;
-      const nextConfig = sanitizeEscolaConfig(parsed.escolaConfig);
-      const error = validateEscolaConfig(nextConfig);
-      if (error) throw new Error(error);
-      if (!Array.isArray(parsed.registros)) {
-        throw new Error('Arquivo sem a lista de aulas (registros).');
-      }
-      setPendingImport({
-        config: nextConfig,
-        registros: parsed.registros as RegistroAula[],
-        emails: Array.isArray(parsed.emails)
-          ? (parsed.emails as EmailEntry[])
-          : undefined,
-        feriados: Array.isArray(parsed.feriados)
-          ? (parsed.feriados as FeriadoItem[])
-          : undefined,
-        dispatchConfig:
-          parsed.dispatchConfig && typeof parsed.dispatchConfig === 'object'
-            ? (parsed.dispatchConfig as DispatchConfig)
-            : undefined,
-        limparControle: true,
+      const parsed = JSON.parse(await file.text()) as unknown;
+      const novas = parseBackupEscolas(parsed);
+      novas.forEach((nova) => {
+        const error = validateEscolaConfig(nova.config);
+        if (error) throw new Error(error);
       });
+      setPendingImport(novas);
     } catch (err) {
       setMessage({
         type: 'erro',
@@ -274,6 +558,458 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
 
   return (
     <div className="space-y-5">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            Escolas salvas
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Cada escola guarda grade, e-mails, feriados e envios próprios.
+            Toque em Usar para alternar sem perder nada; alterações da escola
+            ativa são salvas automaticamente.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          {escolas.map((escola) => {
+            const isActive = escola.id === ativaId;
+            const isEditing = editingSchool?.id === escola.id;
+            return (
+              <div
+                key={escola.id}
+                className={`border rounded-lg p-3 space-y-2 ${
+                  isActive
+                    ? 'border-blue-300 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/30'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        {escola.config.nomeEscola} {escola.config.anoLetivo}
+                      </span>
+                      {isActive && (
+                        <span className="px-2 py-0.5 text-[11px] font-semibold text-blue-800 dark:text-blue-200 bg-blue-100 dark:bg-blue-900 rounded-full">
+                          Ativa
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {escola.registros.length} aula(s) ·{' '}
+                      {escola.config.turmas.length} turma(s) ·{' '}
+                      {escola.emails.length} e-mail(s)
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isActive}
+                      onClick={() => attemptSwitch(escola.id)}
+                      className={smallButtonClass}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Usar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => attemptDuplicate(escola.id)}
+                      className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                      title="Duplicar esta escola e renomear a cópia"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Duplicar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() =>
+                        setEditingSchool({
+                          id: escola.id,
+                          nomeEscola: escola.config.nomeEscola,
+                          anoLetivo: escola.config.anoLetivo,
+                        })
+                      }
+                      className={smallButtonClass}
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Renomear
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => setPendingDelete(escola)}
+                      className={smallButtonClass}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Excluir
+                    </button>
+                  </div>
+                </div>
+
+                {isEditing && editingSchool && (
+                  <div className="grid grid-cols-[1fr_110px_auto_auto] max-sm:grid-cols-[1fr_90px_auto_auto] items-center gap-1.5">
+                    <input
+                      className={inputClass}
+                      value={editingSchool.nomeEscola}
+                      autoFocus
+                      onFocus={(e) => e.target.select()}
+                      aria-label="Novo nome da escola"
+                      onChange={(e) =>
+                        setEditingSchool({
+                          ...editingSchool,
+                          nomeEscola: e.target.value,
+                        })
+                      }
+                    />
+                    <input
+                      className={inputClass}
+                      type="number"
+                      min={2000}
+                      max={2100}
+                      value={editingSchool.anoLetivo}
+                      aria-label="Novo ano letivo"
+                      onChange={(e) =>
+                        setEditingSchool({
+                          ...editingSchool,
+                          anoLetivo: Number(e.target.value),
+                        })
+                      }
+                    />
+                    <button
+                      type="button"
+                      className={smallButtonClass}
+                      onClick={() => {
+                        if (!editingSchool.nomeEscola.trim()) {
+                          setMessage({
+                            type: 'erro',
+                            text: 'Informe o nome da escola.',
+                          });
+                          return;
+                        }
+                        onRenameEscola(
+                          editingSchool.id,
+                          editingSchool.nomeEscola,
+                          editingSchool.anoLetivo
+                        );
+                        if (editingSchool.id === ativaId) {
+                          setDraft((prev) => ({
+                            ...prev,
+                            nomeEscola: editingSchool.nomeEscola.trim(),
+                            anoLetivo: editingSchool.anoLetivo,
+                          }));
+                        }
+                        setEditingSchool(null);
+                        setMessage({ type: 'ok', text: 'Escola renomeada.' });
+                      }}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Salvar
+                    </button>
+                    <button
+                      type="button"
+                      className={smallButtonClass}
+                      onClick={() => setEditingSchool(null)}
+                    >
+                      <X className="w-3.5 h-3.5" /> Cancelar
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
+          <h3 className="font-semibold text-slate-900 dark:text-slate-100">
+            Criar outra escola
+          </h3>
+          <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={manterProfessores}
+              disabled={!canEdit}
+              onChange={(e) => setManterProfessores(e.target.checked)}
+              className="w-4 h-4"
+            />
+            Manter cadastro/e-mails dos professores na escola vazia
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={!canEdit}
+              onClick={createEmptySchool}
+              className={smallButtonClass}
+            >
+              <Plus className="w-3.5 h-3.5" /> Nova escola vazia
+            </button>
+            <button
+              type="button"
+              disabled={!canEdit}
+              onClick={createDefaultSchool}
+              className={smallButtonClass}
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Nova a partir do padrão EMPMC
+            </button>
+            <button
+              type="button"
+              disabled={!canEdit}
+              onClick={() => attemptDuplicate(ativaId)}
+              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
+            >
+              <Copy className="w-3.5 h-3.5" /> Duplicar escola atual
+            </button>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            O caminho mais fácil para virar o ano ou montar outra escola:
+            duplique a atual e renomeie a cópia na hora, ex.: EMPMC 2027 ou
+            EMTC. A cópia leva grade, turmas, e-mails e feriados e nasce
+            independente, editar nela não mexe na original. A escola vazia
+            usa nome, ano, turmas, dias e horários configurados abaixo.
+          </p>
+        </div>
+      </section>
+
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            Importar horário pronto
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Envie um PDF, uma imagem da galeria ou uma foto da câmera. A
+            leitura acontece no seu navegador, sem enviar o arquivo para
+            servidor nenhum. Nada entra na grade direto: você confere e
+            corrige a prévia antes de aplicar.
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Limites honestos: foto torta, sombra, letra miúda e tabela muito
+            complexa geram erro de leitura. PDF com texto selecionável lê
+            melhor que foto. Células vazias e duvidosas ficam destacadas.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={!canEdit || Boolean(importStatus)}
+            onClick={() => importFileRef.current?.click()}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-semibold text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <FileUp className="w-4 h-4" /> PDF ou imagem da galeria
+          </button>
+          <button
+            type="button"
+            disabled={!canEdit || Boolean(importStatus)}
+            onClick={() => importCameraRef.current?.click()}
+            className={smallButtonClass}
+          >
+            <Camera className="w-4 h-4" /> Fotografar com a câmera
+          </button>
+          <input
+            ref={importFileRef}
+            type="file"
+            accept="image/*,application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleImportScheduleFile(file);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={importCameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleImportScheduleFile(file);
+              e.target.value = '';
+            }}
+          />
+        </div>
+
+        {importStatus && (
+          <div className="px-3.5 py-2.5 rounded-md border text-sm bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200">
+            {importStatus}
+          </div>
+        )}
+
+        {importPreview && (
+          <div className="space-y-4">
+            <div className="text-sm text-slate-700 dark:text-slate-300">
+              <strong>Prévia de {importSourceName}</strong> ·{' '}
+              {importCells.filter((c) => c.texto.trim()).length} de{' '}
+              {importPreview.total} células com aula ·{' '}
+              {importCells.filter((c) => !c.texto.trim()).length} vazia(s) ·{' '}
+              {
+                importCells.filter(
+                  (c) => c.confianca === 'baixa' || c.confianca === 'media'
+                ).length
+              }{' '}
+              duvidosa(s)
+            </div>
+            {importPreview.avisos.map((aviso) => (
+              <div
+                key={aviso}
+                className="px-3.5 py-2.5 rounded-md border text-sm bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200"
+              >
+                {aviso}
+              </div>
+            ))}
+
+            {config.dias.map((dia) => (
+              <div key={dia.id} className="space-y-2">
+                <h3 className="font-semibold text-slate-900 dark:text-slate-100">
+                  {dia.label}
+                </h3>
+                <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+                  <table className="min-w-[720px] w-full text-sm">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-800">
+                        <th className="px-2 py-2 text-left font-semibold">Aula</th>
+                        {config.turmas.map((turma) => (
+                          <th
+                            key={turma.id}
+                            className="px-2 py-2 text-left font-semibold"
+                          >
+                            {turma.nome}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {config.horarios.map((horario) => (
+                        <tr
+                          key={horario.id}
+                          className="border-t border-slate-100 dark:border-slate-800"
+                        >
+                          <th className="px-2 py-2 text-left font-medium whitespace-nowrap">
+                            {horario.rotulo}
+                            <span className="block text-[11px] font-normal text-slate-500">
+                              {horario.inicio}–{horario.fim}
+                            </span>
+                          </th>
+                          {config.turmas.map((turma) => {
+                            const cell = importCells.find(
+                              (c) =>
+                                c.dia === dia.nome &&
+                                c.horario === horario.rotulo &&
+                                c.turma === turma.nome
+                            );
+                            const tone =
+                              cell?.confianca === 'vazia'
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
+                                : cell?.confianca === 'baixa'
+                                  ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800'
+                                  : cell?.confianca === 'media'
+                                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
+                                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700';
+                            return (
+                              <td key={turma.id} className="p-1 align-top">
+                                <textarea
+                                  value={cell?.texto || ''}
+                                  rows={2}
+                                  aria-label={`${dia.label}, ${horario.rotulo}, turma ${turma.nome}`}
+                                  placeholder="vazia"
+                                  onChange={(e) =>
+                                    updateImportCell(
+                                      dia.nome,
+                                      horario.rotulo,
+                                      turma.nome,
+                                      e.target.value
+                                    )
+                                  }
+                                  className={`w-full min-w-[130px] px-2 py-1.5 text-xs border rounded-md focus:outline-none focus:border-blue-600 text-slate-900 dark:text-slate-100 ${tone}`}
+                                />
+                                {cell && cell.confianca !== 'alta' && (
+                                  <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                                    {cell.confianca === 'vazia'
+                                      ? 'vazia — confira'
+                                      : `leitura ${cell.confianca} — confira`}
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
+              <h3 className="font-semibold text-slate-900 dark:text-slate-100">
+                Como aplicar a prévia?
+              </h3>
+              <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+                <input
+                  type="radio"
+                  name="import-apply-mode"
+                  checked={importApplyMode === 'nova'}
+                  onChange={() => setImportApplyMode('nova')}
+                  className="mt-0.5"
+                />
+                <span>
+                  Criar escola nova com este horário (não mexe nas existentes)
+                </span>
+              </label>
+              {importApplyMode === 'nova' && (
+                <div className="grid grid-cols-[1fr_120px] gap-2 max-w-md">
+                  <input
+                    className={inputClass}
+                    value={importNewName}
+                    aria-label="Nome da nova escola importada"
+                    onChange={(e) => setImportNewName(e.target.value)}
+                  />
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min={2000}
+                    max={2100}
+                    value={importNewYear}
+                    aria-label="Ano da nova escola importada"
+                    onChange={(e) => setImportNewYear(Number(e.target.value))}
+                  />
+                </div>
+              )}
+              <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+                <input
+                  type="radio"
+                  name="import-apply-mode"
+                  checked={importApplyMode === 'substituir'}
+                  onChange={() => setImportApplyMode('substituir')}
+                  className="mt-0.5"
+                />
+                <span>
+                  Substituir a grade da escola ativa ({config.nomeEscola}{' '}
+                  {config.anoLetivo}, hoje com {registros.length} aula(s))
+                </span>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => setConfirmApplyImport(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-40 cursor-pointer"
+                >
+                  <Check className="w-4 h-4" /> Aplicar prévia conferida
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportPreview(null);
+                    setImportCells([]);
+                  }}
+                  className={smallButtonClass}
+                >
+                  <X className="w-3.5 h-3.5" /> Descartar prévia
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -613,43 +1349,11 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
           />
         </div>
 
-        <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
-          <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-            Trocar de escola ou ano
-          </h3>
-          <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={manterProfessores}
-              disabled={!canEdit}
-              onChange={(e) => setManterProfessores(e.target.checked)}
-              className="w-4 h-4"
-            />
-            Manter cadastro/e-mails dos professores ao começar do zero
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={!canEdit}
-              onClick={() => setConfirmNovaEscola(true)}
-              className={smallButtonClass}
-            >
-              Começar nova escola/ano (grade vazia)
-            </button>
-            <button
-              type="button"
-              disabled={!canEdit}
-              onClick={() => setConfirmRestore(true)}
-              className={smallButtonClass}
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Restaurar padrão EMPMC 2026
-            </button>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Antes de trocar, exporte o backup JSON. A grade vazia já mostra as
-            turmas, dias e horários configurados para preencher célula a célula.
-          </p>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          O backup JSON exporta a escola ativa. Ao importar, o backup entra
+          como escola nova na lista, sem sobrescrever nenhuma existente —
+          inclusive backups antigos de escola única.
+        </p>
       </section>
 
       <ConfirmModal
@@ -662,74 +1366,117 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         onCancel={() => setPendingSave(null)}
         onConfirm={() => {
           if (!pendingSave) return;
-          onApply({ config: pendingSave.config, registros: pendingSave.registros });
+          const payload: EscolaApplyPayload = {
+            config: pendingSave.config,
+            registros: pendingSave.registros,
+          };
+          const afterApply = pendingSave.afterApply;
+          onApply(payload);
           setPendingSave(null);
-          setMessage({ type: 'ok', text: 'Configurações salvas e aulas removidas.' });
+          if (afterApply) {
+            afterApply(payload);
+          } else {
+            setMessage({
+              type: 'ok',
+              text: 'Configurações salvas e aulas removidas.',
+            });
+          }
         }}
       />
       <ConfirmModal
         open={Boolean(pendingImport)}
-        title="Importar backup e substituir os dados?"
-        description="A configuração, a grade e os demais dados do backup substituirão os dados atuais neste navegador."
+        title="Importar backup como escola nova?"
+        description="O backup entrará na lista de escolas salvas e será ativado. Nenhuma escola existente será sobrescrita."
         details={
           pendingImport
-            ? [
-                `${pendingImport.config.nomeEscola} ${pendingImport.config.anoLetivo}`,
-                `${pendingImport.registros.length} registro(s) de aula`,
-                `${pendingImport.config.turmas.length} turma(s), ${pendingImport.config.dias.length} dia(s), ${pendingImport.config.horarios.length} horário(s)`,
-              ]
+            ? pendingImport.flatMap((nova) => [
+                `${nova.config.nomeEscola} ${nova.config.anoLetivo}`,
+                `${nova.registros.length} registro(s) de aula`,
+                `${nova.config.turmas.length} turma(s), ${nova.config.dias.length} dia(s), ${nova.config.horarios.length} horário(s)`,
+              ])
             : []
         }
-        confirmLabel="Importar backup"
+        confirmLabel="Importar como nova escola"
         variant="danger"
         onCancel={() => setPendingImport(null)}
         onConfirm={() => {
           if (!pendingImport) return;
-          onApply(pendingImport);
+          const novas = pendingImport;
           setPendingImport(null);
-          setMessage({ type: 'ok', text: 'Backup importado.' });
+          const flush = flushDraft((payload) =>
+            onImportEscolas(novas, payload)
+          );
+          if (flush.ok) onImportEscolas(novas, flush.payload);
         }}
       />
       <ConfirmModal
-        open={confirmNovaEscola}
-        title="Começar nova escola/ano com grade vazia?"
-        description={`A grade atual será apagada e a configuração acima (${draft.nomeEscola || 'escola'} ${draft.anoLetivo}) será aplicada. ${manterProfessores ? 'Os e-mails dos professores serão mantidos.' : 'Os e-mails dos professores também serão apagados.'}`}
-        confirmLabel="Apagar grade e começar"
+        open={confirmApplyImport}
+        title={
+          importApplyMode === 'nova'
+            ? 'Criar escola nova com a prévia?'
+            : 'Substituir a grade da escola ativa?'
+        }
+        description={
+          importApplyMode === 'nova'
+            ? `Será criada e ativada a escola ${importNewName || 'Horário importado'} ${importNewYear} com as aulas da prévia. Nenhuma escola existente será alterada.`
+            : `A grade atual de ${config.nomeEscola} ${config.anoLetivo} será substituída pelas aulas da prévia. Confira o impacto antes de continuar.`
+        }
+        details={[
+          `Prévia: ${previewCellsToRegistros(importCells).length} aula(s)`,
+          importApplyMode === 'nova'
+            ? 'Escolas existentes: sem alteração'
+            : `Grade atual: ${registros.length} aula(s) serão substituídas`,
+          `Células vazias na prévia: ${importCells.filter((c) => !c.texto.trim()).length}`,
+        ]}
+        confirmLabel={
+          importApplyMode === 'nova'
+            ? 'Criar escola nova'
+            : 'Substituir grade'
+        }
         variant="danger"
-        onCancel={() => setConfirmNovaEscola(false)}
+        onCancel={() => setConfirmApplyImport(false)}
         onConfirm={() => {
-          const clean = sanitizeEscolaConfig(draft);
-          const error = validateEscolaConfig(clean);
-          if (error) {
-            setConfirmNovaEscola(false);
-            setMessage({ type: 'erro', text: error });
-            return;
+          setConfirmApplyImport(false);
+          applyImportPreview();
+        }}
+      />
+      <ConfirmModal
+        open={Boolean(pendingDelete)}
+        title="Excluir esta escola salva?"
+        description={
+          pendingDelete
+            ? escolas.length === 1
+              ? `Esta é a única escola salva. Excluir ${pendingDelete.config.nomeEscola} ${pendingDelete.config.anoLetivo} apaga a grade dela e coloca o padrão EMPMC 2026 no lugar, para o sistema não ficar sem escola.`
+              : `A escola ${pendingDelete.config.nomeEscola} ${pendingDelete.config.anoLetivo} e todos os dados dela serão apagados deste navegador. As outras escolas salvas não são afetadas.`
+            : ''
+        }
+        details={
+          pendingDelete
+            ? [
+                `${pendingDelete.config.nomeEscola} ${pendingDelete.config.anoLetivo}`,
+                `${pendingDelete.registros.length} aula(s) na grade`,
+                `${pendingDelete.emails.length} e-mail(s) de professores`,
+                pendingDelete.id === ativaId
+                  ? 'É a escola ativa; outra será ativada em seguida.'
+                  : 'Não é a escola ativa.',
+              ]
+            : []
+        }
+        confirmLabel="Excluir escola"
+        variant="danger"
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          const alvo = pendingDelete;
+          setPendingDelete(null);
+          if (alvo.id === ativaId) {
+            onDeleteEscola(alvo.id);
+          } else {
+            const flush = flushDraft((payload) =>
+              onDeleteEscola(alvo.id, payload)
+            );
+            if (flush.ok) onDeleteEscola(alvo.id, flush.payload);
           }
-          onApply({
-            config: clean,
-            registros: [],
-            emails: manterProfessores ? emailEntries : [],
-            limparControle: true,
-          });
-          setConfirmNovaEscola(false);
-          setMessage({ type: 'ok', text: 'Nova grade vazia criada.' });
-        }}
-      />
-      <ConfirmModal
-        open={confirmRestore}
-        title="Restaurar padrão EMPMC 2026?"
-        description="A configuração e a grade voltarão ao padrão original da EMPMC 2026, substituindo os dados atuais."
-        confirmLabel="Restaurar padrão"
-        variant="danger"
-        onCancel={() => setConfirmRestore(false)}
-        onConfirm={() => {
-          onApply({
-            config: cloneEscolaConfig(DEFAULT_ESCOLA_CONFIG),
-            registros: getDefaultRegistros(),
-            limparControle: true,
-          });
-          setConfirmRestore(false);
-          setMessage({ type: 'ok', text: 'Padrão EMPMC 2026 restaurado.' });
         }}
       />
     </div>
