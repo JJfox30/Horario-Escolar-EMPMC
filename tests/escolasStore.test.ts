@@ -172,6 +172,33 @@ describe('várias escolas salvas', () => {
     );
   });
 
+  test('renomear escola ativa e inativa persiste ao recarregar', () => {
+    const storage = memoryStorage();
+    let state = loadEscolasState(storage, legacyPacote);
+    const original = getEscolaAtiva(state);
+    const copia = duplicateEscola(original);
+    state = addEscolas(state, [copia], 'last');
+
+    // Cópia ativa renomeada; original inativa renomeada em seguida.
+    state = renameEscola(state, copia.id, '  EMTC  ', 2027);
+    state = renameEscola(state, original.id, 'EMPMC', 2028);
+    expect(getEscolaAtiva(state).config.nomeEscola).toBe('EMTC');
+    expect(getEscolaAtiva(state).config.anoLetivo).toBe(2027);
+
+    saveEscolasState(storage, state);
+    const recarregado = loadEscolasState(storage, () => {
+      throw new Error('não deveria migrar de novo');
+    });
+    expect(getEscolaAtiva(recarregado).config.nomeEscola).toBe('EMTC');
+    expect(getEscolaAtiva(recarregado).config.anoLetivo).toBe(2027);
+    const originalRecarregada = recarregado.escolas.find(
+      (e) => e.id === original.id
+    )!;
+    expect(originalRecarregada.config.nomeEscola).toBe('EMPMC');
+    expect(originalRecarregada.config.anoLetivo).toBe(2028);
+    expect(originalRecarregada.registros).toHaveLength(315);
+  });
+
   test('excluir escola ativa ativa outra; excluir a última entra o padrão', () => {
     let state = loadEscolasState(memoryStorage(), legacyPacote);
     const copia = duplicateEscola(getEscolaAtiva(state));
