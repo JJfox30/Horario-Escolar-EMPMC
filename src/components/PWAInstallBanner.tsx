@@ -1,5 +1,6 @@
 import React from 'react';
 import { Download, PlusSquare, RefreshCw, Share, WifiOff, X } from 'lucide-react';
+import { escolaTitulo } from '../utils/escolaConfig';
 
 interface IOSInstallModalProps {
   open: boolean;
@@ -24,14 +25,14 @@ export const IOSInstallModal: React.FC<IOSInstallModalProps> = ({ open, onClose 
           <div className="flex items-center gap-2.5">
             <img
               src={`${import.meta.env.BASE_URL}icons/icon-192.png`}
-              alt="EMPMC 2026"
+              alt={escolaTitulo()}
               className="w-8 h-8 rounded-lg"
             />
             <h3
               id="ios-install-title"
               className="text-sm font-semibold text-slate-900 dark:text-slate-100"
             >
-              Instalar EMPMC 2026
+              Instalar {escolaTitulo()}
             </h3>
           </div>
           <button

@@ -1,34 +1,37 @@
 import {
   DadosHorario,
+  EscolaConfig,
   FeriadoItem,
   RegistroAula,
   TipoRegistro,
   TodayScheduleStatus,
 } from '../types/schedule';
+import {
+  DEFAULT_ESCOLA_CONFIG,
+  escolaTitulo,
+  getActiveEscolaConfig,
+  horarioEscolarTitulo,
+  sanitizeEscolaConfig,
+} from './escolaConfig';
 
-export const ORDEM_DIAS_PLAN = [
-  'Segunda-feira',
-  'terça-feira',
-  'quarta-feira',
-  'quinta-feira',
-  'sexta-feira',
-];
+export {
+  DEFAULT_ESCOLA_CONFIG,
+  escolaTitulo,
+  getActiveEscolaConfig,
+  horarioEscolarTitulo,
+  sanitizeEscolaConfig,
+  setActiveEscolaConfig,
+} from './escolaConfig';
 
-export const LABEL_DIA: Record<string, string> = {
-  'Segunda-feira': 'Segunda',
-  'terça-feira': 'Terça',
-  'quarta-feira': 'Quarta',
-  'quinta-feira': 'Quinta',
-  'sexta-feira': 'Sexta',
-};
+export const ORDEM_DIAS_PLAN = DEFAULT_ESCOLA_CONFIG.dias.map((d) => d.nome);
 
-export const DIA_PARA_DIANUM: Record<string, number> = {
-  'Segunda-feira': 1,
-  'terça-feira': 2,
-  'quarta-feira': 3,
-  'quinta-feira': 4,
-  'sexta-feira': 5,
-};
+export const LABEL_DIA: Record<string, string> = Object.fromEntries(
+  DEFAULT_ESCOLA_CONFIG.dias.map((d) => [d.nome, d.label])
+);
+
+export const DIA_PARA_DIANUM: Record<string, number> = Object.fromEntries(
+  DEFAULT_ESCOLA_CONFIG.dias.map((d) => [d.nome, d.diaNum])
+);
 
 export const DIA_CORES: Record<number, { bg: string; text: string }> = {
   0: { bg: '#1a73e8', text: '#ffffff' },
@@ -36,21 +39,42 @@ export const DIA_CORES: Record<number, { bg: string; text: string }> = {
   2: { bg: '#e67e00', text: '#ffffff' },
   3: { bg: '#7b1fa2', text: '#ffffff' },
   4: { bg: '#c62828', text: '#ffffff' },
+  5: { bg: '#00838f', text: '#ffffff' },
+  6: { bg: '#5d4037', text: '#ffffff' },
 };
 
-export const HORARIOS_AULA: Record<string, { inicio: string; fim: string }> = {
-  '1': { inicio: '07:00', fim: '07:50' },
-  '2': { inicio: '07:50', fim: '08:40' },
-  '3': { inicio: '08:40', fim: '09:30' },
-  '4': { inicio: '09:50', fim: '10:40' },
-  '5': { inicio: '10:40', fim: '11:30' },
-  '6': { inicio: '13:00', fim: '13:50' },
-  '7': { inicio: '13:50', fim: '14:40' },
-  '8': { inicio: '15:00', fim: '15:50' },
-  '9': { inicio: '15:50', fim: '16:40' },
-};
+export const HORARIOS_AULA: Record<string, { inicio: string; fim: string }> =
+  Object.fromEntries(
+    DEFAULT_ESCOLA_CONFIG.horarios.map((h) => [
+      h.rotulo.replace(/[°º\s.]/g, ''),
+      { inicio: h.inicio, fim: h.fim },
+    ])
+  );
 
-export const COLS_TURMAS = ['6A', '7B', '8C', '8D', '9E', '9F', '9G'];
+export const COLS_TURMAS = DEFAULT_ESCOLA_CONFIG.turmas.map((t) => t.nome);
+
+export function getConfigTurmas(config: EscolaConfig = getActiveEscolaConfig()): string[] {
+  return config.turmas.map((t) => t.nome);
+}
+
+export function getConfigDias(config: EscolaConfig = getActiveEscolaConfig()): string[] {
+  return config.dias.map((d) => d.nome);
+}
+
+export function getConfigHorarios(config: EscolaConfig = getActiveEscolaConfig()): string[] {
+  return config.horarios.map((h) => h.rotulo);
+}
+
+export function getConfigLabels(config: EscolaConfig = getActiveEscolaConfig()): Record<string, string> {
+  return Object.fromEntries(config.dias.map((d) => [d.nome, d.label]));
+}
+
+export function ordemDiaIndex(dia: string, config: EscolaConfig = getActiveEscolaConfig()): number {
+  const idx = config.dias.findIndex((d) => normalizar(d.nome) === normalizar(dia));
+  if (idx >= 0) return idx;
+  const fallback = ORDEM_DIAS_PLAN.findIndex((d) => normalizar(d) === normalizar(dia));
+  return fallback >= 0 ? config.dias.length + fallback : 999;
+}
 
 export const TIPOS_ESPECIAIS = [
   'VIVENCIA',
@@ -151,12 +175,29 @@ export function eTipoEspecial(valor: string): boolean {
   });
 }
 
-export function getHorarioAula(horarioLabel: string): { inicio: string; fim: string } {
-  const numAula = String(horarioLabel || '').replace(/[°º\s.]/g, '');
+export function getHorarioAula(
+  horarioLabel: string,
+  config: EscolaConfig = getActiveEscolaConfig()
+): { inicio: string; fim: string } {
+  const label = String(horarioLabel || '').trim();
+  const exact = config.horarios.find(
+    (h) => normalizar(h.rotulo) === normalizar(label)
+  );
+  if (exact) return { inicio: exact.inicio, fim: exact.fim };
+  const numAula = label.replace(/[°º\s.]/g, '');
+  const byNumber = config.horarios.find(
+    (h) => h.rotulo.replace(/[°º\s.]/g, '') === numAula
+  );
+  if (byNumber) return { inicio: byNumber.inicio, fim: byNumber.fim };
   return HORARIOS_AULA[numAula] || { inicio: '--:--', fim: '--:--' };
 }
 
-export function getLabelDia(dia: string): string {
+export function getLabelDia(
+  dia: string,
+  config: EscolaConfig = getActiveEscolaConfig()
+): string {
+  const found = config.dias.find((d) => normalizar(d.nome) === normalizar(dia));
+  if (found) return found.label;
   if (LABEL_DIA[dia]) return LABEL_DIA[dia];
   const foundKey = Object.keys(LABEL_DIA).find(
     (k) => normalizar(k) === normalizar(dia)
@@ -164,8 +205,13 @@ export function getLabelDia(dia: string): string {
   return foundKey ? LABEL_DIA[foundKey] : dia;
 }
 
-export function getDiaNum(dia: string): number {
-  if (DIA_PARA_DIANUM[dia]) return DIA_PARA_DIANUM[dia];
+export function getDiaNum(
+  dia: string,
+  config: EscolaConfig = getActiveEscolaConfig()
+): number {
+  const found = config.dias.find((d) => normalizar(d.nome) === normalizar(dia));
+  if (found) return found.diaNum;
+  if (DIA_PARA_DIANUM[dia] !== undefined) return DIA_PARA_DIANUM[dia];
   const foundKey = Object.keys(DIA_PARA_DIANUM).find(
     (k) => normalizar(k) === normalizar(dia)
   );
@@ -245,14 +291,17 @@ export function parseCellToRegistro(
   };
 }
 
-export function buildDadosFromMatrix(matrix: string[][]): DadosHorario {
+export function buildDadosFromMatrix(
+  matrix: string[][],
+  config: EscolaConfig = getActiveEscolaConfig()
+): DadosHorario {
   if (!matrix || matrix.length < 2) {
     return {
       registros: [],
       professores: [],
       turmas: [],
-      dias: ORDEM_DIAS_PLAN,
-      labels: LABEL_DIA,
+      dias: getConfigDias(config),
+      labels: getConfigLabels(config),
       horarios: [],
       cores: {},
       erro: 'Planilha vazia ou sem cabeçalho.',
@@ -273,8 +322,8 @@ export function buildDadosFromMatrix(matrix: string[][]): DadosHorario {
       registros: [],
       professores: [],
       turmas: [],
-      dias: ORDEM_DIAS_PLAN,
-      labels: LABEL_DIA,
+      dias: getConfigDias(config),
+      labels: getConfigLabels(config),
       horarios: [],
       cores: {},
       erro: `Coluna "Dia da Semana" não encontrada. Cabeçalhos: ${header.join(', ')}`,
@@ -285,8 +334,8 @@ export function buildDadosFromMatrix(matrix: string[][]): DadosHorario {
       registros: [],
       professores: [],
       turmas: [],
-      dias: ORDEM_DIAS_PLAN,
-      labels: LABEL_DIA,
+      dias: getConfigDias(config),
+      labels: getConfigLabels(config),
       horarios: [],
       cores: {},
       erro: `Coluna "Horário" não encontrada. Cabeçalhos: ${header.join(', ')}`,
@@ -294,21 +343,39 @@ export function buildDadosFromMatrix(matrix: string[][]): DadosHorario {
   }
 
   const idxTurmas: { turma: string; idx: number }[] = [];
-  COLS_TURMAS.forEach((t) => {
+  const configuredTurmas = getConfigTurmas(config);
+  configuredTurmas.forEach((t) => {
     const i = findCol(t);
-    if (i !== -1) idxTurmas.push({ turma: t, idx: i });
+    if (i !== -1) idxTurmas.push({ turma: header[i], idx: i });
   });
+  // Generic schools: any other non-empty header after Dia/Horário is a turma
+  // column. This lets a spreadsheet introduce turmas not yet configured;
+  // the import flow adds them to the school configuration.
+  const ignoredHeaders = new Set([
+    'DIA DA SEMANA',
+    'HORARIO',
+    'FAIXA HORARIA',
+    'DIA',
+    'AULA',
+  ]);
+  header.forEach((h, i) => {
+    if (!h || i === idxDia || i === idxHor) return;
+    if (ignoredHeaders.has(normalizar(h))) return;
+    if (idxTurmas.some((t) => t.idx === i)) return;
+    idxTurmas.push({ turma: h, idx: i });
+  });
+  idxTurmas.sort((a, b) => a.idx - b.idx);
 
   if (!idxTurmas.length) {
     return {
       registros: [],
       professores: [],
       turmas: [],
-      dias: ORDEM_DIAS_PLAN,
-      labels: LABEL_DIA,
+      dias: getConfigDias(config),
+      labels: getConfigLabels(config),
       horarios: [],
       cores: {},
-      erro: `Nenhuma coluna de turma encontrada (${COLS_TURMAS.join(', ')}).`,
+      erro: `Nenhuma coluna de turma encontrada. Esperado ao menos uma coluna de turma após "Dia da Semana" e "Horário" (configuradas: ${configuredTurmas.join(', ')}).`,
     };
   }
 
@@ -330,10 +397,13 @@ export function buildDadosFromMatrix(matrix: string[][]): DadosHorario {
     }
   }
 
-  return aggregateDados(registros);
+  return aggregateDados(registros, config);
 }
 
-export function aggregateDados(registros: RegistroAula[]): DadosHorario {
+export function aggregateDados(
+  registros: RegistroAula[],
+  config: EscolaConfig = getActiveEscolaConfig()
+): DadosHorario {
   const profSet: Record<string, boolean> = {};
   const profArr: string[] = [];
   const horSet: Record<string, boolean> = {};
@@ -363,21 +433,29 @@ export function aggregateDados(registros: RegistroAula[]): DadosHorario {
   });
 
   profArr.sort();
-  horArr.sort();
+  const configHorarios = getConfigHorarios(config);
+  horArr.sort((a, b) => {
+    const ai = configHorarios.findIndex((h) => normalizar(h) === normalizar(a));
+    const bi = configHorarios.findIndex((h) => normalizar(h) === normalizar(b));
+    if (ai >= 0 || bi >= 0) return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi);
+    return a.localeCompare(b, 'pt-BR', { numeric: true });
+  });
   const salas = Object.values(salaMap).sort((a, b) =>
     a.localeCompare(b, 'pt-BR', { sensitivity: 'base' })
   );
 
-  const turmas = COLS_TURMAS.filter((t) => turmaSet[t]);
-  const diasExtras = Object.keys(diaSet).filter(
-    (d) => !ORDEM_DIAS_PLAN.some((od) => normalizar(od) === normalizar(d))
+  const configTurmas = getConfigTurmas(config);
+  const turmasExtras = Object.keys(turmaSet).filter(
+    (t) => !configTurmas.some((ct) => normalizar(ct) === normalizar(t))
   );
-  const dias = [
-    ...ORDEM_DIAS_PLAN.filter((od) =>
-      Object.keys(diaSet).some((d) => normalizar(d) === normalizar(od))
-    ),
-    ...diasExtras,
-  ];
+  // Configured turmas always appear (even empty, e.g. a new school year);
+  // turmas present only in old records are preserved after them.
+  const turmas = [...configTurmas, ...turmasExtras];
+  const configDias = getConfigDias(config);
+  const diasExtras = Object.keys(diaSet).filter(
+    (d) => !configDias.some((od) => normalizar(od) === normalizar(d))
+  );
+  const dias = [...configDias, ...diasExtras];
 
   const cores: Record<string, string> = {};
   profArr.forEach((p, i) => {
@@ -387,10 +465,17 @@ export function aggregateDados(registros: RegistroAula[]): DadosHorario {
   return {
     registros,
     professores: profArr,
-    turmas: turmas.length ? turmas : COLS_TURMAS,
-    dias: dias.length ? dias : ORDEM_DIAS_PLAN,
-    labels: LABEL_DIA,
-    horarios: horArr,
+    turmas,
+    dias,
+    labels: getConfigLabels(config),
+    horarios: configHorarios.length
+      ? [
+          ...configHorarios,
+          ...horArr.filter(
+            (h) => !configHorarios.some((ch) => normalizar(ch) === normalizar(h))
+          ),
+        ]
+      : horArr,
     salas,
     cores,
   };
@@ -405,7 +490,8 @@ export function getTodayScheduleStatus(
   feriados: FeriadoItem[],
   diasDisponiveis: string[],
   horariosDisponiveis: string[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  config: EscolaConfig = getActiveEscolaConfig()
 ): TodayScheduleStatus {
   const pad = (n: number) => String(n).padStart(2, '0');
   const dateBR = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
@@ -413,16 +499,10 @@ export function getTodayScheduleStatus(
   const diaNum = now.getDay(); // 0=Sun, 1..5=Mon..Fri, 6=Sat
 
   const holiday = feriados.find((f) => f.dataBR.trim() === dateBR) || null;
-  const isWeekend = diaNum === 0 || diaNum === 6;
+  const configuredToday = config.dias.find((d) => d.diaNum === diaNum) || null;
+  const isWeekend = !configuredToday;
 
-  const weekdayMap: Record<number, string> = {
-    1: 'Segunda-feira',
-    2: 'terça-feira',
-    3: 'quarta-feira',
-    4: 'quinta-feira',
-    5: 'sexta-feira',
-  };
-  const baseDiaName = weekdayMap[diaNum] || null;
+  const baseDiaName = configuredToday?.nome || null;
   const diaName = baseDiaName
     ? diasDisponiveis.find((d) => normalizar(d) === normalizar(baseDiaName)) || baseDiaName
     : null;
@@ -436,18 +516,14 @@ export function getTodayScheduleStatus(
   let faixaAtual: string | null = null;
 
   if (!isWeekend && !holiday) {
-    const entries = Object.entries(HORARIOS_AULA).sort(
-      (a, b) => Number(a[0]) - Number(b[0])
-    );
-    for (const [num, slot] of entries) {
+    for (const slot of config.horarios) {
       const start = toMinutes(slot.inicio);
       const end = toMinutes(slot.fim);
       if (nowMin >= start && nowMin < end) {
-        const matchedLabel =
+        horarioAtual =
           horariosDisponiveis.find(
-            (h) => String(h).replace(/[°º\s.]/g, '') === num
-          ) || `${num}°`;
-        horarioAtual = matchedLabel;
+            (h) => normalizar(h) === normalizar(slot.rotulo)
+          ) || slot.rotulo;
         faixaAtual = `${slot.inicio}–${slot.fim}`;
         break;
       }
@@ -458,15 +534,20 @@ export function getTodayScheduleStatus(
   if (holiday) {
     statusTexto = `Feriado/Recesso: ${holiday.descricao}`;
   } else if (isWeekend) {
-    statusTexto = 'Fim de semana — sem aulas regulares';
+    statusTexto =
+      diaNum === 0 || diaNum === 6
+        ? 'Fim de semana — sem aulas regulares'
+        : 'Sem aulas regulares neste dia';
   } else if (horarioAtual && faixaAtual) {
     statusTexto = `${horarioAtual} aula (${faixaAtual})`;
   } else {
-    const firstStart = toMinutes(HORARIOS_AULA['1'].inicio);
-    const lastEnd = toMinutes(HORARIOS_AULA['9'].fim);
-    if (nowMin < firstStart) {
-      statusTexto = `Antes das aulas (início ${HORARIOS_AULA['1'].inicio})`;
-    } else if (nowMin >= lastEnd) {
+    const firstSlot = config.horarios[0];
+    const lastSlot = config.horarios[config.horarios.length - 1];
+    const firstStart = firstSlot ? toMinutes(firstSlot.inicio) : 0;
+    const lastEnd = lastSlot ? toMinutes(lastSlot.fim) : 0;
+    if (firstSlot && nowMin < firstStart) {
+      statusTexto = `Antes das aulas (início ${firstSlot.inicio})`;
+    } else if (lastSlot && nowMin >= lastEnd) {
       statusTexto = `Aulas encerradas (${currentTime})`;
     } else {
       statusTexto = 'Intervalo / Almoço';
@@ -571,12 +652,12 @@ export function buildEmailHtml(
   const htmlBody =
     `<div style="font-family:'Segoe UI',sans-serif;max-width:640px;margin:0 auto">` +
     `<div style="background:${corHex};color:#fff;padding:20px 24px;border-radius:8px 8px 0 0">` +
-    `<h2 style="margin:0;font-size:18px">&#127979; Horário Escolar &mdash; EMPMC 2026</h2>` +
+    `<h2 style="margin:0;font-size:18px">&#127979; ${horarioEscolarTitulo()}</h2>` +
     `<p style="margin:4px 0 0;font-size:13px;opacity:0.9">${nomeExibir}</p></div>` +
     `<div style="background:#fff;padding:24px;border:1px solid #e0e0e0;border-top:none">` +
     `<p style="margin:0 0 8px;font-size:15px">Olá, <strong>${nomeExibir}</strong>!</p>` +
     `<p style="margin:0 0 16px;font-size:14px;color:#555">` +
-    `Segue seu horário para o semestre letivo 2026 (${periodoTexto}):</p>` +
+    `Segue seu horário para o ano letivo ${getActiveEscolaConfig().anoLetivo} (${periodoTexto}):</p>` +
     `<table style="border-collapse:collapse;width:100%;font-size:14px">` +
     `<thead><tr style="background:${corHex};color:#fff">` +
     `<th style="padding:8px 12px;text-align:left">Dia</th>` +
@@ -589,7 +670,7 @@ export function buildEmailHtml(
     `<p style="margin:0;font-size:13px;color:#555">` +
     `Dúvidas? Entre em contato com a coordenação.</p></div>` +
     `<div style="background:#f8f9fa;padding:10px 24px;border:1px solid #e0e0e0;border-top:none;border-radius:0 0 8px 8px;font-size:11px;color:#888">` +
-    `EMPMC — Horário 2026</div></div>`;
+    `${escolaTitulo()} — Horário ${getActiveEscolaConfig().anoLetivo}</div></div>`;
 
   return { htmlBody, textBody: linhasTexto.join('\n') };
 }
@@ -657,7 +738,7 @@ export function buildICSForProfessor(
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//EMPMC 2026//Horario Escolar//PT',
+    `PRODID:-//${escolaTitulo()}//Horario Escolar//PT`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
   ];
@@ -686,7 +767,7 @@ export function buildICSForProfessor(
       .join('\\n');
 
     lines.push('BEGIN:VEVENT');
-    lines.push(`UID:empmc2026-${normalizar(nomeProfessor).replace(/\s+/g, '-')}-${idx}@empmc`);
+    lines.push(`UID:horario-${getActiveEscolaConfig().anoLetivo}-${normalizar(nomeProfessor).replace(/\s+/g, '-')}-${idx}@horario-escolar`);
     lines.push(`SUMMARY:Aula ${a.horario} — ${a.turma}`);
     lines.push(`DESCRIPTION:${desc}`);
     if (a.salaRef) lines.push(`LOCATION:${a.salaRef}`);

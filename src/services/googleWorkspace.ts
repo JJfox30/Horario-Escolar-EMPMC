@@ -11,7 +11,8 @@ import {
   getLabelDia,
   hexParaColorId,
   normalizar,
-  ORDEM_DIAS_PLAN,
+  horarioEscolarTitulo,
+  ordemDiaIndex,
 } from '../utils/scheduleParser';
 
 export function extractSpreadsheetId(input: string): string {
@@ -352,8 +353,8 @@ function buildGradeSheetSpec(
   });
 
   const getDiaIndex = (dia: string) => {
-    const idx = ORDEM_DIAS_PLAN.findIndex((d) => normalizar(d) === normalizar(dia));
-    return idx >= 0 ? idx % 5 : 0;
+    const idx = ordemDiaIndex(dia);
+    return idx >= 0 && idx < 999 ? idx % 7 : 0;
   };
 
   const borderMuted = makeThinBorder(hexToSheetsColor('#CBD5E1'), 'SOLID');
@@ -943,7 +944,7 @@ export async function exportScheduleToGoogleSheets(
   const {
     accessToken,
     mode,
-    spreadsheetTitle = 'Horário Escolar — EMPMC 2026',
+    spreadsheetTitle,
     spreadsheetIdOrUrl = '',
     targetSheetTitle = 'Grade Horária',
     registros,
@@ -981,7 +982,7 @@ export async function exportScheduleToGoogleSheets(
       },
       body: JSON.stringify({
         properties: {
-          title: spreadsheetTitle.trim() || 'Horário Escolar — EMPMC 2026',
+          title: (spreadsheetTitle || '').trim() || horarioEscolarTitulo(),
           locale: 'pt_BR',
         },
         sheets: sheetsPayload,
@@ -1002,7 +1003,7 @@ export async function exportScheduleToGoogleSheets(
     return {
       spreadsheetId: createdId,
       spreadsheetUrl: createdUrl,
-      title: data?.properties?.title || spreadsheetTitle,
+      title: data?.properties?.title || spreadsheetTitle || horarioEscolarTitulo(),
       sheetTitle: mainTitle,
       totalAulas,
     };

@@ -1,5 +1,32 @@
 export type TipoRegistro = 'regular' | 'especial' | 'acepate' | 'substituicao';
 
+export interface TurmaConfig {
+  id: string;
+  nome: string;
+}
+
+export interface DiaConfig {
+  id: string;
+  nome: string;
+  label: string;
+  diaNum: number; // 0 = domingo ... 6 = sábado
+}
+
+export interface HorarioConfig {
+  id: string;
+  rotulo: string;
+  inicio: string; // HH:MM
+  fim: string; // HH:MM
+}
+
+export interface EscolaConfig {
+  nomeEscola: string;
+  anoLetivo: number;
+  turmas: TurmaConfig[];
+  dias: DiaConfig[];
+  horarios: HorarioConfig[];
+}
+
 export interface RegistroAula {
   dia: string;
   horario: string;

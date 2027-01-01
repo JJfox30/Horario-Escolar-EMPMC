@@ -6,7 +6,9 @@ import {
   getHorarioAula,
   getLabelDia,
   normalizar,
-  ORDEM_DIAS_PLAN,
+  escolaTitulo,
+  horarioEscolarTitulo,
+  ordemDiaIndex,
 } from './scheduleParser';
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -64,7 +66,7 @@ export function exportScheduleToPDF({
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text('Horário Escolar — EMPMC 2026', 12, 9.5);
+  doc.text(horarioEscolarTitulo(), 12, 9.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -98,10 +100,8 @@ export function exportScheduleToPDF({
   > = {};
 
   const getDiaIndex = (dia: string) => {
-    const idx = ORDEM_DIAS_PLAN.findIndex(
-      (d) => normalizar(d) === normalizar(dia)
-    );
-    return idx >= 0 ? idx % 5 : 0;
+    const idx = ordemDiaIndex(dia);
+    return idx >= 0 && idx < 999 ? idx % 7 : 0;
   };
 
   let rowIdx = 0;
@@ -232,7 +232,7 @@ export function exportScheduleToPDF({
       doc.setFontSize(7.5);
       doc.setTextColor(148, 163, 184);
       doc.text(
-        `EMPMC 2026 — Página ${data.pageNumber} de ${pageCount}`,
+        `${escolaTitulo()} — Página ${data.pageNumber} de ${pageCount}`,
         doc.internal.pageSize.getWidth() - 10,
         doc.internal.pageSize.getHeight() - 5,
         { align: 'right' }
@@ -240,5 +240,12 @@ export function exportScheduleToPDF({
     },
   });
 
-  doc.save('horario-escolar-empmc-2026.pdf');
+  doc.save(
+    `horario-escolar-${escolaTitulo()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')}.pdf`
+  );
 }

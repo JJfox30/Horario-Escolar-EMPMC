@@ -339,7 +339,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                       type="text"
                       value={exportTitle}
                       onChange={(e) => onChangeExportTitle(e.target.value)}
-                      placeholder="Horário Escolar — EMPMC 2026"
+                      placeholder={exportTitle || "Horário Escolar"}
                       className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
                     />
                   </div>
