@@ -90,12 +90,26 @@ function sanitizeRegistros(value: unknown): RegistroAula[] {
 
 function sanitizeEmails(value: unknown): EmailEntry[] {
   if (!Array.isArray(value)) return [];
-  return value
-    .map((item) => {
-      const raw = asRecord(item);
-      return { nome: cleanText(raw.nome), email: cleanText(raw.email) };
-    })
-    .filter((item) => item.nome && item.email);
+  // `emails` também é o cadastro de professores da escola: um professor
+  // recém-adicionado numa escola nova pode ainda não ter e-mail. Exigir
+  // e-mail aqui fazia esse cadastro sumir ao salvar/recarregar.
+  const byKey = new Map<string, EmailEntry>();
+  value.forEach((item) => {
+    const raw = asRecord(item);
+    const nome = cleanText(raw.nome).replace(/\s+/g, ' ');
+    if (!nome) return;
+    const email = cleanText(raw.email).toLowerCase();
+    const key = nome
+      .toUpperCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const existing = byKey.get(key);
+    byKey.set(key, {
+      nome,
+      email: email || existing?.email || '',
+    });
+  });
+  return Array.from(byKey.values());
 }
 
 function sanitizeFeriados(value: unknown): FeriadoItem[] {
