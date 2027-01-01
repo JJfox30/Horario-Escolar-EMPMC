@@ -89,6 +89,23 @@ export interface DispatchConfig {
   limiteAulasSemanais?: number;
 }
 
+export interface EscolaSalva {
+  id: string;
+  config: EscolaConfig;
+  registros: RegistroAula[];
+  emails: EmailEntry[];
+  feriados: FeriadoItem[];
+  controle: Record<string, ControleRegistro>;
+  dispatchConfig: DispatchConfig;
+  atualizadoEm: string;
+}
+
+export interface EscolasState {
+  versao: 1;
+  ativaId: string;
+  escolas: EscolaSalva[];
+}
+
 export interface DispatchLogEntry {
   professor: string;
   email: string | null;

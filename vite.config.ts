@@ -36,6 +36,9 @@ function collectPrecacheUrls(distDir: string, basePath: string): string[] {
       } else {
         const rel = path.relative(distDir, fullPath).replace(/\\/g, '/');
         if (rel === 'sw.js' || rel === '404.html') continue;
+        // PDF/OCR são preguiçosos: não entram no precache do PWA, só
+        // baixam quando o usuário importa um horário pronto.
+        if (/(pdf|tesseract|ocr|horarioImport|worker\.min)/i.test(rel)) continue;
         if (/\.(js|css|png|jpg|jpeg|svg|webp|ico|woff2?|webmanifest|html)$/i.test(rel)) {
           urls.add(withBase(rel));
         }
@@ -96,6 +99,20 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'ocr-tesseract',
+                test: /tesseract\.js/,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(ROOT_DIR, '.'),

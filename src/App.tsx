@@ -27,6 +27,8 @@ import {
   DispatchConfig,
   EmailEntry,
   EscolaConfig,
+  EscolaSalva,
+  EscolasState,
   FeriadoItem,
   RegistroAula,
 } from './types/schedule';
@@ -55,6 +57,19 @@ import {
   readEscolaConfig,
   sanitizeEscolaConfig,
 } from './utils/escolaConfig';
+import {
+  addEscolas,
+  cloneEscolaSalva,
+  createEscolaSalva,
+  duplicateEscola,
+  EscolaPacote,
+  getEscolaAtiva,
+  loadEscolasState,
+  removeEscola,
+  renameEscola,
+  replaceEscolaAtiva,
+  saveEscolasState,
+} from './utils/escolasStore';
 import { exportScheduleToPDF } from './utils/pdfExporter';
 import {
   consumeAuthReturnTab,
@@ -172,77 +187,79 @@ export default function App() {
     }
   }, [isDark]);
 
-  // Core school data (synced once with official 2026 schedule PDF)
-  const [registros, setRegistros] = useState<RegistroAula[]>(() => {
-    const stored = readStorage<RegistroAula[] | null>(STORAGE_KEYS.registros, null);
-    try {
-      const syncedOficial = localStorage.getItem(STORAGE_KEYS.migHorarioOficial2026);
-      if (!stored || !syncedOficial) {
-        localStorage.setItem(STORAGE_KEYS.migIliadaJordanGraziela, '1');
-        localStorage.setItem(STORAGE_KEYS.migCamilaGisella, '1');
-        localStorage.setItem(STORAGE_KEYS.migHorarioOficial2026, '1');
-        localStorage.setItem(STORAGE_KEYS.migQuarta2Gisella, '1');
-        localStorage.setItem(STORAGE_KEYS.migAdrianaMario, '1');
-        return getDefaultRegistros();
+  // Várias escolas salvas. Na primeira abertura após esta atualização, a
+  // escola única das chaves antigas vira a primeira da lista, já ativa,
+  // sem perder grade, e-mails, feriados, controle ou config. de envio.
+  const loadLegacyPacote = (): EscolaPacote => {
+    const loadRegistros = (): RegistroAula[] => {
+      const stored = readStorage<RegistroAula[] | null>(STORAGE_KEYS.registros, null);
+      try {
+        const syncedOficial = localStorage.getItem(STORAGE_KEYS.migHorarioOficial2026);
+        if (!stored || !syncedOficial) {
+          localStorage.setItem(STORAGE_KEYS.migIliadaJordanGraziela, '1');
+          localStorage.setItem(STORAGE_KEYS.migCamilaGisella, '1');
+          localStorage.setItem(STORAGE_KEYS.migHorarioOficial2026, '1');
+          localStorage.setItem(STORAGE_KEYS.migQuarta2Gisella, '1');
+          localStorage.setItem(STORAGE_KEYS.migAdrianaMario, '1');
+          return getDefaultRegistros();
+        }
+        let current = stored;
+        if (!localStorage.getItem(STORAGE_KEYS.migQuarta2Gisella)) {
+          current = current.map((r) => {
+            if (
+              normalizar(r.dia) === 'QUARTA-FEIRA' &&
+              r.horario.trim() === '2°' &&
+              r.turma.trim() === '6A'
+            ) {
+              return (
+                parseCellToRegistro(
+                  r.dia,
+                  r.horario,
+                  r.turma,
+                  'PORT GISELLA (SALA ANTONIETA DE BARROS)'
+                ) || r
+              );
+            }
+            return r;
+          });
+          localStorage.setItem(STORAGE_KEYS.migQuarta2Gisella, '1');
+        }
+        if (!localStorage.getItem(STORAGE_KEYS.migAdrianaMario)) {
+          current = current.map((r) => {
+            const normProf = normalizar(r.professor);
+            if (normProf === 'GEO ADRIANA' || normProf === 'ADRIANA') {
+              return {
+                ...r,
+                professor: 'GEO MÁRIO',
+                textoOriginal: r.salaRef
+                  ? `GEO MÁRIO (${r.salaRef})`
+                  : 'GEO MÁRIO',
+              };
+            }
+            if (normProf.includes('ADRIANA')) {
+              const nextProf = r.professor.replace(/ADRIANA/gi, 'MÁRIO');
+              const nextOrig = (r.textoOriginal || r.professor).replace(
+                /ADRIANA/gi,
+                'MÁRIO'
+              );
+              return {
+                ...r,
+                professor: nextProf,
+                textoOriginal: nextOrig,
+              };
+            }
+            return r;
+          });
+          localStorage.setItem(STORAGE_KEYS.migAdrianaMario, '1');
+        }
+        return current;
+      } catch {
+        if (!stored) return getDefaultRegistros();
       }
-      let current = stored;
-      if (!localStorage.getItem(STORAGE_KEYS.migQuarta2Gisella)) {
-        current = current.map((r) => {
-          if (
-            normalizar(r.dia) === 'QUARTA-FEIRA' &&
-            r.horario.trim() === '2°' &&
-            r.turma.trim() === '6A'
-          ) {
-            return (
-              parseCellToRegistro(
-                r.dia,
-                r.horario,
-                r.turma,
-                'PORT GISELLA (SALA ANTONIETA DE BARROS)'
-              ) || r
-            );
-          }
-          return r;
-        });
-        localStorage.setItem(STORAGE_KEYS.migQuarta2Gisella, '1');
-      }
-      if (!localStorage.getItem(STORAGE_KEYS.migAdrianaMario)) {
-        current = current.map((r) => {
-          const normProf = normalizar(r.professor);
-          if (normProf === 'GEO ADRIANA' || normProf === 'ADRIANA') {
-            return {
-              ...r,
-              professor: 'GEO MÁRIO',
-              textoOriginal: r.salaRef
-                ? `GEO MÁRIO (${r.salaRef})`
-                : 'GEO MÁRIO',
-            };
-          }
-          if (normProf.includes('ADRIANA')) {
-            const nextProf = r.professor.replace(/ADRIANA/gi, 'MÁRIO');
-            const nextOrig = (r.textoOriginal || r.professor).replace(
-              /ADRIANA/gi,
-              'MÁRIO'
-            );
-            return {
-              ...r,
-              professor: nextProf,
-              textoOriginal: nextOrig,
-            };
-          }
-          return r;
-        });
-        localStorage.setItem(STORAGE_KEYS.migAdrianaMario, '1');
-      }
-      return current;
-    } catch {
-      if (!stored) return getDefaultRegistros();
-    }
-    return stored;
-  });
-  const [emailEntries, setEmailEntries] = useState<EmailEntry[]>(() => {
-    const stored = readStorage(STORAGE_KEYS.emails, DEFAULT_EMAILS);
-    return stored.filter((e) => {
+      return stored;
+    };
+
+    const emails = readStorage(STORAGE_KEYS.emails, DEFAULT_EMAILS).filter((e) => {
       const n = normalizar(e.nome);
       return (
         n !== 'MAT ILIADA' &&
@@ -253,47 +270,88 @@ export default function App() {
         n !== 'ADRIANA'
       );
     });
-  });
-  const [feriados, setFeriados] = useState<FeriadoItem[]>(() => {
-    const stored = readStorage(STORAGE_KEYS.feriados, DEFAULT_FERIADOS);
-    const updated = stored.map((f) =>
+
+    const feriadosStored = readStorage(STORAGE_KEYS.feriados, DEFAULT_FERIADOS);
+    const feriados = feriadosStored.map((f) =>
       (f.dataBR === '20/11/2026' || f.dataBR === '20/11/2027') &&
       f.descricao === 'Consciência Negra'
         ? { ...f, descricao: 'Dia de Zumbi dos Palmares - Consciência Negra' }
         : f
     );
-    if (!updated.some((f) => f.dataBR === '20/11/2026')) {
-      updated.push({
+    if (!feriados.some((f) => f.dataBR === '20/11/2026')) {
+      feriados.push({
         id: 'f-13',
         dataBR: '20/11/2026',
         descricao: 'Dia de Zumbi dos Palmares - Consciência Negra',
       });
     }
-    return updated;
-  });
-  const [controle, setControle] = useState<Record<string, ControleRegistro>>(() =>
-    readStorage(STORAGE_KEYS.controle, {})
-  );
-  const [dispatchConfig, setDispatchConfig] = useState<DispatchConfig>(() => {
-    const saved = readStorage<DispatchConfig>(STORAGE_KEYS.config, {
+
+    const dispatchSaved = readStorage<DispatchConfig>(STORAGE_KEYS.config, {
       dataInicio: '2026-03-03',
       dataFim: '2026-07-10',
       pularJaEnviados: true,
       limiteAulasSemanais: 15,
     });
-    return {
-      ...saved,
-      limiteAulasSemanais: saved.limiteAulasSemanais ?? 15,
-    };
-  });
 
+    return {
+      config: readEscolaConfig(),
+      registros: loadRegistros(),
+      emails,
+      feriados,
+      controle: readStorage(STORAGE_KEYS.controle, {}),
+      dispatchConfig: {
+        ...dispatchSaved,
+        limiteAulasSemanais: dispatchSaved.limiteAulasSemanais ?? 15,
+      },
+    };
+  };
+
+  const [escolasState, setEscolasState] = useState<EscolasState>(() =>
+    loadEscolasState(localStorage, loadLegacyPacote)
+  );
+  const escolaInicial = getEscolaAtiva(escolasState);
+
+  const [registros, setRegistros] = useState<RegistroAula[]>(() =>
+    cloneEscolaSalva(escolaInicial).registros
+  );
+  const [emailEntries, setEmailEntries] = useState<EmailEntry[]>(() =>
+    cloneEscolaSalva(escolaInicial).emails
+  );
+  const [feriados, setFeriados] = useState<FeriadoItem[]>(() =>
+    cloneEscolaSalva(escolaInicial).feriados
+  );
+  const [controle, setControle] = useState<Record<string, ControleRegistro>>(
+    () => cloneEscolaSalva(escolaInicial).controle
+  );
+  const [dispatchConfig, setDispatchConfig] = useState<DispatchConfig>(() =>
+    cloneEscolaSalva(escolaInicial).dispatchConfig
+  );
   const [escolaConfig, setEscolaConfig] = useState<EscolaConfig>(() =>
-    readEscolaConfig()
+    cloneEscolaSalva(escolaInicial).config
   );
   // Keep parser/export helpers in sync with the configured school.
   setActiveEscolaConfig(escolaConfig);
 
-  // Persist domain data locally
+  // A escola ativa é salva automaticamente na lista a cada alteração, e a
+  // lista inteira persiste. As chaves antigas continuam como espelho da
+  // escola ativa (compatibilidade e rede de segurança da migração).
+  useEffect(() => {
+    setEscolasState((prev) =>
+      replaceEscolaAtiva(prev, {
+        config: escolaConfig,
+        registros,
+        emails: emailEntries,
+        feriados,
+        controle,
+        dispatchConfig,
+      })
+    );
+  }, [escolaConfig, registros, emailEntries, feriados, controle, dispatchConfig]);
+
+  useEffect(() => {
+    saveEscolasState(localStorage, escolasState);
+  }, [escolasState]);
+
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.registros, JSON.stringify(registros));
   }, [registros]);
@@ -316,6 +374,17 @@ export default function App() {
     );
     document.title = horarioEscolarTitulo(escolaConfig);
   }, [escolaConfig]);
+
+  // A aba Escola registra aqui como salvar um rascunho pendente antes de
+  // trocar de escola, para nenhuma edição se perder na alternância.
+  const escolaDraftFlushRef = useRef<
+    (() => { ok: boolean; payload?: EscolaApplyPayload }) | null
+  >(null);
+  // Ao duplicar, a cópia nasce ativa e já abre o campo de nome/ano para
+  // renomear na hora (ex.: Cópia de EMPMC → EMPMC 2027 ou EMTC).
+  const [autoRenameEscolaId, setAutoRenameEscolaId] = useState<string | null>(
+    null
+  );
 
   // Google Workspace Auth state (token strictly in memory)
   const [user, setUser] = useState<User | null>(null);
@@ -821,6 +890,108 @@ export default function App() {
     limparFiltros();
   };
 
+  // ---- Várias escolas salvas ----
+  // Pacote atual da tela, com um payload recém-aplicado por cima quando a
+  // aba Escola acabou de salvar um rascunho (estado ainda não propagou).
+  const pacoteAtual = (override?: EscolaApplyPayload): EscolaPacote => ({
+    config: override ? sanitizeEscolaConfig(override.config) : escolaConfig,
+    registros: override ? override.registros : registros,
+    emails: override?.emails ?? emailEntries,
+    feriados: override?.feriados ?? feriados,
+    controle: override?.limparControle ? {} : controle,
+    dispatchConfig: override?.dispatchConfig ?? dispatchConfig,
+  });
+
+  const sincronizarAtiva = (override?: EscolaApplyPayload): EscolasState =>
+    replaceEscolaAtiva(escolasState, pacoteAtual(override));
+
+  const ativarEscola = (state: EscolasState, id: string) => {
+    const alvo = state.escolas.find((e) => e.id === id) || getEscolaAtiva(state);
+    const copia = cloneEscolaSalva(alvo);
+    setEscolasState({ ...state, ativaId: alvo.id });
+    setActiveEscolaConfig(copia.config);
+    setEscolaConfig(copia.config);
+    setRegistros(copia.registros);
+    setEmailEntries(copia.emails);
+    setFeriados(copia.feriados);
+    setControle(copia.controle);
+    setDispatchConfig(copia.dispatchConfig);
+    setEditingCell(null);
+    setGradeSummaryProf(null);
+    limparFiltros();
+  };
+
+  const handleSwitchEscola = (id: string, override?: EscolaApplyPayload) => {
+    if (id === escolasState.ativaId && !override) return;
+    ativarEscola(sincronizarAtiva(override), id);
+  };
+
+  // Troca pelo seletor do topo: salva antes qualquer rascunho da aba Escola.
+  const handleSwitchEscolaTopo = (id: string) => {
+    if (id === escolasState.ativaId) return;
+    const flush = escolaDraftFlushRef.current?.();
+    if (flush && !flush.ok) {
+      setActiveTab('escola');
+      return;
+    }
+    handleSwitchEscola(id, flush?.payload);
+  };
+
+  const handleCreateEscola = (
+    pacote: EscolaPacote,
+    override?: EscolaApplyPayload
+  ) => {
+    const nova = createEscolaSalva(pacote);
+    const next = addEscolas(sincronizarAtiva(override), [nova], 'last');
+    ativarEscola(next, nova.id);
+  };
+
+  const handleDuplicateEscola = (
+    id: string,
+    override?: EscolaApplyPayload
+  ) => {
+    const synced = sincronizarAtiva(override);
+    const origem =
+      synced.escolas.find((e) => e.id === id) || getEscolaAtiva(synced);
+    const copia = duplicateEscola(origem);
+    ativarEscola(addEscolas(synced, [copia], 'last'), copia.id);
+    setAutoRenameEscolaId(copia.id);
+    setActiveTab('escola');
+  };
+
+  const handleRenameEscola = (
+    id: string,
+    nomeEscola: string,
+    anoLetivo: number
+  ) => {
+    const synced = sincronizarAtiva();
+    const next = renameEscola(synced, id, nomeEscola, anoLetivo);
+    setEscolasState(next);
+    if (id === escolasState.ativaId) {
+      const ativa = getEscolaAtiva(next);
+      setActiveEscolaConfig(ativa.config);
+      setEscolaConfig(cloneEscolaConfig(ativa.config));
+    }
+  };
+
+  const handleDeleteEscola = (id: string, override?: EscolaApplyPayload) => {
+    // Excluir a ativa dispensa sincronizar o pacote dela; excluir outra
+    // preserva primeiro as alterações atuais da ativa.
+    const base =
+      id === escolasState.ativaId ? escolasState : sincronizarAtiva(override);
+    const next = removeEscola(base, id);
+    ativarEscola(next, next.ativaId);
+  };
+
+  const handleImportEscolas = (
+    novas: EscolaSalva[],
+    override?: EscolaApplyPayload
+  ) => {
+    if (!novas.length) return;
+    const next = addEscolas(sincronizarAtiva(override), novas, 'last');
+    ativarEscola(next, next.ativaId);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* Top Bar — 3-Zone Contract */}
@@ -843,6 +1014,22 @@ export default function App() {
             />
             <span>{escolaTitulo(escolaConfig)}</span>
           </a>
+
+          <label className="order-2 sm:order-2 flex items-center gap-1.5 shrink-0">
+            <span className="sr-only">Escola ativa</span>
+            <select
+              aria-label="Escola ativa"
+              value={escolasState.ativaId}
+              onChange={(e) => handleSwitchEscolaTopo(e.target.value)}
+              className="max-w-[170px] sm:max-w-[220px] px-2 py-1.5 text-xs sm:text-sm font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600 cursor-pointer"
+            >
+              {escolasState.escolas.map((escola) => (
+                <option key={escola.id} value={escola.id}>
+                  {escolaTitulo(escola.config)}
+                </option>
+              ))}
+            </select>
+          </label>
 
           <nav className="order-3 sm:order-2 w-full sm:w-auto flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar border-t border-slate-100 dark:border-slate-800 sm:border-t-0 pt-1 sm:pt-0">
             {(
@@ -1651,14 +1838,29 @@ export default function App() {
         )}
         {activeTab === 'escola' && (
           <SchoolSettingsView
+            key={escolasState.ativaId}
             config={escolaConfig}
             registros={registros}
             emailEntries={emailEntries}
             feriados={feriados}
+            controle={controle}
             dispatchConfig={dispatchConfig}
+            escolas={escolasState.escolas}
+            ativaId={escolasState.ativaId}
             canEdit={isEditUnlocked}
             onRequestUnlock={() => setPasswordModalOpen(true)}
             onApply={handleApplyEscola}
+            onSwitchEscola={handleSwitchEscola}
+            onCreateEscola={handleCreateEscola}
+            onDuplicateEscola={handleDuplicateEscola}
+            onRenameEscola={handleRenameEscola}
+            onDeleteEscola={handleDeleteEscola}
+            onImportEscolas={handleImportEscolas}
+            autoRenameEscolaId={autoRenameEscolaId}
+            onAutoRenameConsumed={() => setAutoRenameEscolaId(null)}
+            onRegisterDraftFlush={(flush) => {
+              escolaDraftFlushRef.current = flush;
+            }}
           />
         )}
       </main>
