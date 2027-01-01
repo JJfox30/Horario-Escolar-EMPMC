@@ -1,4 +1,5 @@
 import { EmailEntry, FeriadoItem, RegistroAula } from '../types/schedule';
+import { mergeCalendarioEscolar2027 } from '../utils/calendarioEscolar2027';
 import { buildDadosFromMatrix } from '../utils/scheduleParser';
 
 export const DEFAULT_MATRIX: string[][] = [
@@ -50,7 +51,7 @@ export const DEFAULT_MATRIX: string[][] = [
   ['sexta-feira', '9°', 'VIVÊNCIA - TURMA 2', 'VIVÊNCIA - TURMA 2', 'VIVÊNCIA - TURMA 2', 'VIVÊNCIA - TURMA 2', 'VIVÊNCIA - TURMA 2', 'VIVÊNCIA - TURMA 2', 'VIVÊNCIA - TURMA 2'],
 ];
 
-export const DEFAULT_FERIADOS: FeriadoItem[] = [
+const FERIADOS_BASE: FeriadoItem[] = [
   { id: 'f-1', dataBR: '01/01/2026', descricao: 'Confraternização Universal' },
   { id: 'f-2', dataBR: '20/01/2026', descricao: 'São Sebastião' },
   { id: 'f-3', dataBR: '03/03/2026', descricao: 'Carnaval' },
@@ -66,8 +67,8 @@ export const DEFAULT_FERIADOS: FeriadoItem[] = [
   { id: 'f-13', dataBR: '20/11/2026', descricao: 'Dia de Zumbi dos Palmares - Consciência Negra' },
   { id: 'f-14', dataBR: '25/12/2026', descricao: 'Natal' },
   { id: 'f-15', dataBR: '01/01/2027', descricao: 'Confraternização Universal' },
-  { id: 'f-16', dataBR: '16/02/2027', descricao: 'Carnaval' },
-  { id: 'f-17', dataBR: '17/02/2027', descricao: 'Quarta de Cinzas' },
+  { id: 'f-16', dataBR: '09/02/2027', descricao: 'Carnaval', tipo: 'feriado' },
+  { id: 'f-17', dataBR: '10/02/2027', descricao: 'Quarta-feira de Cinzas', tipo: 'feriado' },
   { id: 'f-18', dataBR: '26/03/2027', descricao: 'Sexta-Feira Santa' },
   { id: 'f-19', dataBR: '21/04/2027', descricao: 'Tiradentes' },
   { id: 'f-20', dataBR: '01/05/2027', descricao: 'Dia do Trabalho' },
@@ -79,6 +80,9 @@ export const DEFAULT_FERIADOS: FeriadoItem[] = [
   { id: 'f-26', dataBR: '20/11/2027', descricao: 'Dia de Zumbi dos Palmares - Consciência Negra' },
   { id: 'f-27', dataBR: '25/12/2027', descricao: 'Natal' },
 ];
+
+export const DEFAULT_FERIADOS: FeriadoItem[] =
+  mergeCalendarioEscolar2027(FERIADOS_BASE);
 
 export function getDefaultRegistros(): RegistroAula[] {
   return buildDadosFromMatrix(DEFAULT_MATRIX).registros;

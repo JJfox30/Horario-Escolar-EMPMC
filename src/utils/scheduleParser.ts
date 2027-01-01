@@ -1,3 +1,4 @@
+import { isDataSemAula } from './calendarioEscolar2027';
 import {
   DadosHorario,
   EscolaConfig,
@@ -498,7 +499,12 @@ export function getTodayScheduleStatus(
   const currentTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
   const diaNum = now.getDay(); // 0=Sun, 1..5=Mon..Fri, 6=Sat
 
-  const holiday = feriados.find((f) => f.dataBR.trim() === dateBR) || null;
+  const holiday =
+    feriados.find((f) => f.dataBR.trim() === dateBR && isDataSemAula(f)) ||
+    null;
+  const marco =
+    feriados.find((f) => f.dataBR.trim() === dateBR && !isDataSemAula(f)) ||
+    null;
   const configuredToday = config.dias.find((d) => d.diaNum === diaNum) || null;
   const isWeekend = !configuredToday;
 
@@ -533,6 +539,8 @@ export function getTodayScheduleStatus(
   let statusTexto = '';
   if (holiday) {
     statusTexto = `Feriado/Recesso: ${holiday.descricao}`;
+  } else if (marco && !isWeekend && !horarioAtual) {
+    statusTexto = marco.descricao;
   } else if (isWeekend) {
     statusTexto =
       diaNum === 0 || diaNum === 6
@@ -598,6 +606,7 @@ export function buscarEmailProf(
 export function buildFeriadosSet(feriados: FeriadoItem[]): Record<string, boolean> {
   const set: Record<string, boolean> = {};
   feriados.forEach((f) => {
+    if (!isDataSemAula(f)) return;
     const d = parseDataBR(f.dataBR);
     if (d) set[dateKey(d)] = true;
   });

@@ -67,6 +67,9 @@ export interface FeriadoItem {
   id: string;
   dataBR: string; // dd/MM/yyyy
   descricao: string;
+  // marco/condicional aparecem no calendário, mas não cancelam aula no
+  // Google Agenda; feriado/recesso (e itens antigos sem tipo) cancelam.
+  tipo?: 'feriado' | 'recesso' | 'marco' | 'condicional';
 }
 
 export interface EmailEntry {
