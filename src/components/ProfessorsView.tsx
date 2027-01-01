@@ -6,7 +6,9 @@ import {
   Eye,
   Filter,
   Mail,
+  Plus,
   Search,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -27,6 +29,12 @@ import {
   normalizar,
 } from '../utils/scheduleParser';
 import { ProfessorWorkloadModal } from './ProfessorWorkloadModal';
+import {
+  emailValido,
+  mergeProfessores,
+  parseListaProfessores,
+  upsertProfessor,
+} from '../utils/professoresCadastro';
 
 interface ProfessorsViewProps {
   registros: RegistroAula[];
@@ -58,6 +66,13 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
   const [search, setSearch] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
+  const [newProfNome, setNewProfNome] = useState('');
+  const [newProfEmail, setNewProfEmail] = useState('');
+  const [message, setMessage] = useState<{
+    type: 'ok' | 'erro';
+    text: string;
+  } | null>(null);
   const [previewProf, setPreviewProf] = useState<string | null>(null);
   const [summaryProf, setSummaryProf] = useState<string | null>(null);
   const [editingProf, setEditingProf] = useState<string | null>(null);
@@ -90,54 +105,93 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
     return map;
   }, [registros]);
 
+  // Numa escola nova ainda não há aulas, mas o cadastro importado/manual
+  // precisa aparecer aqui. A lista é a união grade + cadastro.
+  const todosProfessores = useMemo(
+    () => mergeProfessores(professores, emailEntries),
+    [professores, emailEntries]
+  );
+
   const filteredProfs = useMemo(() => {
     const q = normalizar(search);
-    if (!q) return professores;
-    return professores.filter((p) => normalizar(p).includes(q));
-  }, [professores, search]);
+    if (!q) return todosProfessores;
+    return todosProfessores.filter((p) => normalizar(p).includes(q));
+  }, [todosProfessores, search]);
 
   const matchedCount = useMemo(() => {
-    return professores.filter((p) => Boolean(buscarEmailProf(normalizar(p), emailMap)))
-      .length;
-  }, [professores, emailMap]);
+    return todosProfessores.filter((p) =>
+      Boolean(buscarEmailProf(normalizar(p), emailMap))
+    ).length;
+  }, [todosProfessores, emailMap]);
 
   const handleSaveInlineEmail = (prof: string) => {
     const trimmed = editEmailVal.trim().toLowerCase();
-    const chave = normalizar(prof);
-    const filtered = emailEntries.filter((e) => normalizar(e.nome) !== chave);
-    if (trimmed && trimmed.includes('@')) {
-      filtered.push({ nome: prof, email: trimmed });
+    if (trimmed && !emailValido(trimmed)) {
+      setMessage({ type: 'erro', text: `E-mail inválido para ${capitalize(prof)}.` });
+      return;
     }
-    onUpdateEmailEntries(filtered);
+    // Limpar o e-mail não apaga o professor cadastrado.
+    onUpdateEmailEntries(upsertProfessor(emailEntries, prof, trimmed));
     setEditingProf(null);
+    setMessage({
+      type: 'ok',
+      text: trimmed
+        ? `E-mail de ${capitalize(prof)} salvo.`
+        : `${capitalize(prof)} continua cadastrado, sem e-mail.`,
+    });
+  };
+
+  const handleAddProfessor = () => {
+    const nome = newProfNome.trim().replace(/\s+/g, ' ');
+    const email = newProfEmail.trim().toLowerCase();
+    if (!nome) {
+      setMessage({ type: 'erro', text: 'Informe o nome/disciplina do professor.' });
+      return;
+    }
+    if (email && !emailValido(email)) {
+      setMessage({ type: 'erro', text: 'Informe um e-mail válido ou deixe o campo vazio.' });
+      return;
+    }
+    onUpdateEmailEntries(upsertProfessor(emailEntries, nome, email));
+    setNewProfNome('');
+    setNewProfEmail('');
+    setAddOpen(false);
+    setSearch('');
+    setMessage({
+      type: 'ok',
+      text: `${capitalize(nome)} cadastrado nesta escola${email ? ' com e-mail' : ' (e-mail pode ser adicionado depois)'}.`,
+    });
+  };
+
+  const handleRemoveCadastro = (prof: string) => {
+    if ((profStats[prof]?.aulas.length || 0) > 0) return;
+    if (!window.confirm(`Remover ${capitalize(prof)} do cadastro desta escola?`)) return;
+    onUpdateEmailEntries(
+      emailEntries.filter((entry) => normalizar(entry.nome) !== normalizar(prof))
+    );
+    setMessage({ type: 'ok', text: `${capitalize(prof)} removido do cadastro.` });
   };
 
   const handleBulkImport = () => {
-    const lines = bulkText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    const nextMap: Record<string, EmailEntry> = {};
-    emailEntries.forEach((e) => {
-      nextMap[normalizar(e.nome)] = e;
-    });
-
-    lines.forEach((line) => {
-      const parts = line.split(/[\t,;]+/).map((p) => p.trim());
-      if (parts.length >= 2) {
-        const nome = parts[0];
-        const email = parts.find((p) => p.includes('@'))?.toLowerCase();
-        if (nome && email) {
-          nextMap[normalizar(nome)] = { nome, email };
-        }
-      }
-    });
-
-    onUpdateEmailEntries(Object.values(nextMap));
+    const result = parseListaProfessores(bulkText, emailEntries);
+    if (!result.importados) {
+      setMessage({
+        type: 'erro',
+        text: 'Nenhum professor foi reconhecido na lista. Use uma linha por professor, com nome e, se tiver, e-mail.',
+      });
+      return;
+    }
+    onUpdateEmailEntries(result.entries);
     setBulkText('');
     setBulkOpen(false);
+    setSearch('');
+    setMessage({
+      type: 'ok',
+      text: `${result.importados} professor(es) cadastrado(s)/atualizado(s) nesta escola${
+        result.ignorados ? `; ${result.ignorados} linha(s) ignorada(s)` : ''
+      }. Eles já aparecem na lista, mesmo sem aula na grade.`,
+    });
   };
-
   const handleDownloadICS = (prof: string) => {
     const aulas = profStats[prof]?.aulas || [];
     const feriadosSet = buildFeriadosSet(feriados);
@@ -178,7 +232,7 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
             Professores e Mapeamento de Emails
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-            {professores.length} professores regulares · {matchedCount} com email vinculado ·{' '}
+            {todosProfessores.length} professores · {matchedCount} com email vinculado ·{' '}
             {Object.keys(controle).length} já notificados
           </p>
         </div>
@@ -195,14 +249,30 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
             />
           </div>
           {canEdit ? (
-            <button
-              type="button"
-              onClick={() => setBulkOpen((prev) => !prev)}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Upload className="w-4 h-4" />
-              Colar Lista de Emails
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddOpen((prev) => !prev);
+                  setBulkOpen(false);
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Adicionar professor
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkOpen((prev) => !prev);
+                  setAddOpen(false);
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                Colar Lista de Emails
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -215,11 +285,65 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
         </div>
       </div>
 
+      {message && (
+        <div
+          role="status"
+          className={`px-3.5 py-2.5 rounded-md border text-sm ${
+            message.type === 'ok'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+              : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300'
+          }`}
+        >
+          {message.text}
+        </div>
+      )}
+
+      {canEdit && addOpen && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Adicionar professor a esta escola
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            O e-mail é opcional. O professor aparece na lista mesmo antes de ter aula na grade.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <input
+              type="text"
+              value={newProfNome}
+              onChange={(e) => setNewProfNome(e.target.value)}
+              placeholder="Ex.: MAT JORDAN"
+              className="px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleAddProfessor();
+              }}
+            />
+            <input
+              type="email"
+              value={newProfEmail}
+              onChange={(e) => setNewProfEmail(e.target.value)}
+              placeholder="professor@escola.edu.br (opcional)"
+              className="px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleAddProfessor();
+              }}
+            />
+            <button
+              type="button"
+              onClick={handleAddProfessor}
+              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 cursor-pointer"
+            >
+              Cadastrar
+            </button>
+          </div>
+        </div>
+      )}
+
       {canEdit && bulkOpen && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Importar Emails em Lote (formato da aba "email")
+              Cadastrar professores em lote
             </h3>
             <button
               type="button"
@@ -230,14 +354,13 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
             </button>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Cole linhas diretamente da planilha Google (Nome e Email separados por Tab, vírgula ou ponto-e-vírgula). O sistema faz o cruzamento automático igual à função{' '}
-            <span className="font-mono">_buscarEmailProf</span>.
+            Cole uma linha por professor: nome e e-mail separados por Tab, vírgula ou ponto-e-vírgula. Também aceita só o nome; o e-mail pode ser completado depois. Os professores aparecem na lista mesmo sem aula na grade.
           </p>
           <textarea
             rows={5}
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}
-            placeholder={'MEL\tmel@escola.edu.br\nLUCIANA\tluciana@escola.edu.br\nTATIANA, tatiana@escola.edu.br'}
+            placeholder={'MAT JORDAN\tjordan@escola.edu.br\nPORT GISELLA, gisella@escola.edu.br\nHIST MEL'}
             className="w-full p-3 text-xs font-mono border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
           />
           <div className="flex justify-end gap-2">
@@ -253,9 +376,24 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
               onClick={handleBulkImport}
               className="px-4 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 cursor-pointer"
             >
-              Processar e Vincular
+              Cadastrar professores
             </button>
           </div>
+        </div>
+      )}
+
+      {filteredProfs.length === 0 && (
+        <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg px-5 py-10 text-center">
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            {search
+              ? 'Nenhum professor corresponde à busca.'
+              : 'Nenhum professor cadastrado nesta escola ainda.'}
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            {canEdit
+              ? 'Use “Adicionar professor” ou cole a lista de nomes/e-mails.'
+              : 'Ative a edição para cadastrar professores.'}
+          </p>
         </div>
       )}
 
@@ -400,6 +538,16 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
                   <span>Grade</span>
                 </button>
               </div>
+              {canEdit && totalAulas === 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveCadastro(prof)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 dark:text-red-300 hover:underline cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remover do cadastro
+                </button>
+              )}
             </div>
           );
         })}
@@ -580,6 +728,17 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
                         <Filter className="w-3.5 h-3.5" />
                         Grade
                       </button>
+                      {canEdit && (stat?.aulas.length || 0) === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCadastro(prof)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-red-200 dark:border-red-800 rounded hover:bg-red-50 dark:hover:bg-red-950/60 transition-colors cursor-pointer"
+                          title="Remover professor sem aulas do cadastro"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Remover
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

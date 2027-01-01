@@ -255,6 +255,44 @@ describe('várias escolas salvas', () => {
     expect(reimportadas[0].registros).toHaveLength(315);
   });
 
+  test('professor cadastrado sem e-mail persiste na escola nova e no backup', () => {
+    const storage = memoryStorage();
+    let state = loadEscolasState(storage, legacyPacote);
+    const nova = createEscolaSalva({
+      config: {
+        ...cloneEscolaConfig(DEFAULT_ESCOLA_CONFIG),
+        nomeEscola: 'Escola Nova',
+        anoLetivo: 2027,
+      },
+      registros: [],
+      emails: [
+        { nome: 'MAT JORDAN', email: 'jordan@escola.edu.br' },
+        { nome: 'HIST MEL', email: '' },
+        { nome: 'mat jordan', email: '' },
+      ],
+      feriados: [],
+      controle: {},
+      dispatchConfig: getEscolaAtiva(state).dispatchConfig,
+    });
+    state = addEscolas(state, [nova], 'last');
+    expect(getEscolaAtiva(state).emails).toEqual([
+      { nome: 'mat jordan', email: 'jordan@escola.edu.br' },
+      { nome: 'HIST MEL', email: '' },
+    ]);
+
+    saveEscolasState(storage, state);
+    const recarregado = loadEscolasState(storage, () => {
+      throw new Error('não deveria migrar de novo');
+    });
+    expect(getEscolaAtiva(recarregado).registros).toHaveLength(0);
+    expect(getEscolaAtiva(recarregado).emails).toHaveLength(2);
+
+    const payload = buildBackupPayload(getEscolaAtiva(recarregado));
+    const reimportadas = parseBackupEscolas(payload);
+    expect(reimportadas[0].emails).toHaveLength(2);
+    expect(reimportadas[0].emails.some((e) => e.nome === 'HIST MEL')).toBe(true);
+  });
+
   test('padrão EMPMC continua disponível como escola nova', () => {
     const padrao = createDefaultEscolaSalva();
     expect(padrao.config.nomeEscola).toBe('EMPMC');

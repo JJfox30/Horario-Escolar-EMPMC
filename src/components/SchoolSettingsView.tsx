@@ -699,7 +699,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {escola.registros.length} aula(s) ·{' '}
                       {escola.config.turmas.length} turma(s) ·{' '}
-                      {escola.emails.length} e-mail(s)
+                      {escola.emails.length} professor(es) cadastrado(s)
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -1565,7 +1565,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
             ? [
                 `${pendingDelete.config.nomeEscola} ${pendingDelete.config.anoLetivo}`,
                 `${pendingDelete.registros.length} aula(s) na grade`,
-                `${pendingDelete.emails.length} e-mail(s) de professores`,
+                `${pendingDelete.emails.length} professor(es) cadastrado(s)`,
                 pendingDelete.id === ativaId
                   ? 'É a escola ativa; outra será ativada em seguida.'
                   : 'Não é a escola ativa.',
