@@ -10,7 +10,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { DispatchConfig, FeriadoItem, RegistroAula } from '../types/schedule';
+import {
+  DispatchConfig,
+  FeriadoItem,
+  MateriaEntry,
+  RegistroAula,
+} from '../types/schedule';
 import {
   buildFeriadosSet,
   capitalize,
@@ -37,6 +42,8 @@ interface CellEditModalProps {
   dispatchConfig: DispatchConfig;
   feriados: FeriadoItem[];
   coresProf: Record<string, string>;
+  materias?: MateriaEntry[];
+  professoresCadastro?: string[];
   onRequestUnlock: () => void;
   onRequestSignIn: () => void;
   onSave: (dia: string, horario: string, turma: string, rawText: string) => void;
@@ -57,6 +64,8 @@ export const CellEditModal: React.FC<CellEditModalProps> = ({
   dispatchConfig,
   feriados,
   coresProf,
+  materias = [],
+  professoresCadastro = [],
   onRequestUnlock,
   onRequestSignIn,
   onSave,
@@ -346,9 +355,22 @@ export const CellEditModal: React.FC<CellEditModalProps> = ({
                 value={rawText}
                 onChange={(e) => setRawText(e.target.value)}
                 placeholder="Ex: HIST MEL (SALA LÉLIA GONZALEZ)"
+                list="cell-professor-suggestions"
                 className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
                 autoFocus
               />
+              <datalist id="cell-professor-suggestions">
+                {professoresCadastro.map((professor) => (
+                  <option key={professor} value={professor} />
+                ))}
+                {materias.map((materia) => (
+                  <option
+                    key={materia.id}
+                    value={`${materia.sigla} `}
+                    label={`${materia.sigla} — ${materia.nome}`}
+                  />
+                ))}
+              </datalist>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
                 Informe no formato <span className="font-mono">DISCIPLINA PROFESSOR (SALA)</span>.
                 Atividades especiais como VIVÊNCIA, CONEXÃO, CLUBE, GC, MU, IC ou PRÉ-MÉDIO são

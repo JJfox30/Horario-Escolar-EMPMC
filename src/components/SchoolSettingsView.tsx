@@ -21,6 +21,7 @@ import {
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
+  MateriaEntry,
   EscolaConfig,
   EscolaSalva,
   FeriadoItem,
@@ -51,6 +52,7 @@ export interface EscolaApplyPayload {
   config: EscolaConfig;
   registros: RegistroAula[];
   emails?: EmailEntry[];
+  materias?: MateriaEntry[];
   feriados?: FeriadoItem[];
   dispatchConfig?: DispatchConfig;
   limparControle?: boolean;
@@ -60,6 +62,7 @@ interface SchoolSettingsViewProps {
   config: EscolaConfig;
   registros: RegistroAula[];
   emailEntries: EmailEntry[];
+  materias: MateriaEntry[];
   feriados: FeriadoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;
@@ -113,6 +116,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
   config,
   registros,
   emailEntries,
+  materias,
   feriados,
   controle,
   dispatchConfig,
@@ -152,6 +156,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
     anoLetivo: number;
   } | null>(null);
   const [manterProfessores, setManterProfessores] = useState(true);
+  const [manterMaterias, setManterMaterias] = useState(true);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [importCells, setImportCells] = useState<ImportPreviewCell[]>([]);
@@ -454,6 +459,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       config: built.payload.config,
       registros: [],
       emails: manterProfessores ? emailEntries : [],
+      materias: manterMaterias ? materias : [],
       feriados,
       controle: {},
       dispatchConfig,
@@ -473,6 +479,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       config: padrao.config,
       registros: padrao.registros,
       emails: padrao.emails,
+      materias: padrao.materias,
       feriados: padrao.feriados,
       controle: {},
       dispatchConfig: padrao.dispatchConfig,
@@ -555,6 +562,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         },
         registros: importados,
         emails: emailEntries,
+        materias,
         feriados,
         controle: {},
         dispatchConfig,
@@ -591,6 +599,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         config,
         registros,
         emails: emailEntries,
+        materias,
         feriados,
         controle,
         dispatchConfig,
@@ -602,6 +611,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       config,
       registros,
       emails: emailEntries,
+      materias,
       feriados,
       controle,
       dispatchConfig,
@@ -699,7 +709,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {escola.registros.length} aula(s) ·{' '}
                       {escola.config.turmas.length} turma(s) ·{' '}
-                      {escola.emails.length} professor(es) cadastrado(s)
+                      {escola.emails.length} professor(es) cadastrado(s) · {escola.materias.length} matéria(s)
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -837,6 +847,16 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
               className="w-4 h-4"
             />
             Manter cadastro/e-mails dos professores na escola vazia
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={manterMaterias}
+              disabled={!canEdit}
+              onChange={(e) => setManterMaterias(e.target.checked)}
+              className="w-4 h-4"
+            />
+            Manter cadastro de matérias na escola vazia
           </label>
           <div className="flex flex-wrap gap-2">
             <button

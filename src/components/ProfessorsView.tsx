@@ -17,6 +17,7 @@ import {
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
+  MateriaEntry,
   FeriadoItem,
   RegistroAula,
 } from '../types/schedule';
@@ -42,6 +43,7 @@ interface ProfessorsViewProps {
   professores: string[];
   coresProf: Record<string, string>;
   emailEntries: EmailEntry[];
+  materias: MateriaEntry[];
   controle: Record<string, ControleRegistro>;
   feriados: FeriadoItem[];
   dispatchConfig: DispatchConfig;
@@ -61,6 +63,7 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
   professores,
   coresProf,
   emailEntries,
+  materias,
   controle,
   feriados,
   dispatchConfig,
@@ -76,6 +79,7 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
   const [addOpen, setAddOpen] = useState(false);
   const [newProfNome, setNewProfNome] = useState('');
   const [newProfEmail, setNewProfEmail] = useState('');
+  const [newProfMateria, setNewProfMateria] = useState('');
   const [message, setMessage] = useState<{
     type: 'ok' | 'erro';
     text: string;
@@ -154,7 +158,12 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
   };
 
   const handleAddProfessor = () => {
-    const nome = newProfNome.trim().replace(/\s+/g, ' ');
+    const nomeBase = newProfNome.trim().replace(/\s+/g, ' ');
+    const nome =
+      newProfMateria &&
+      normalizar(nomeBase.split(' ')[0] || '') !== normalizar(newProfMateria)
+        ? `${newProfMateria} ${nomeBase}`
+        : nomeBase;
     const email = newProfEmail.trim().toLowerCase();
     if (!nome) {
       setMessage({ type: 'erro', text: 'Informe o nome/disciplina do professor.' });
@@ -167,6 +176,7 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
     onUpdateEmailEntries(upsertProfessor(emailEntries, nome, email));
     setNewProfNome('');
     setNewProfEmail('');
+    setNewProfMateria('');
     setAddOpen(false);
     setSearch('');
     setMessage({
@@ -368,12 +378,25 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
           <p className="text-xs text-slate-500 dark:text-slate-400">
             O e-mail é opcional. O professor aparece na lista mesmo antes de ter aula na grade.
           </p>
-          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+          <div className="grid gap-2 sm:grid-cols-[11rem_1fr_1fr_auto]">
+            <select
+              value={newProfMateria}
+              onChange={(e) => setNewProfMateria(e.target.value)}
+              className="px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
+              aria-label="Matéria do professor"
+            >
+              <option value="">Matéria (opcional)</option>
+              {materias.map((materia) => (
+                <option key={materia.id} value={materia.sigla}>
+                  {materia.sigla} — {materia.nome}
+                </option>
+              ))}
+            </select>
             <input
               type="text"
               value={newProfNome}
               onChange={(e) => setNewProfNome(e.target.value)}
-              placeholder="Ex.: MAT JORDAN"
+              placeholder="Nome do professor, ex.: JORDAN"
               className="px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600"
               autoFocus
               onKeyDown={(e) => {

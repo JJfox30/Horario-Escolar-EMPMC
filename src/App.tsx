@@ -26,6 +26,7 @@ import {
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
+  MateriaEntry,
   EscolaConfig,
   EscolaSalva,
   EscolasState,
@@ -71,6 +72,7 @@ import {
   saveEscolasState,
 } from './utils/escolasStore';
 import { renameProfessor } from './utils/professoresCadastro';
+import { renameMateria } from './utils/materiasCadastro';
 import { exportScheduleToPDF } from './utils/pdfExporter';
 import {
   consumeAuthReturnTab,
@@ -84,6 +86,7 @@ import { MultiSelectDropdown } from './components/MultiSelectDropdown';
 import { ScheduleGrid } from './components/ScheduleGrid';
 import { CellEditModal } from './components/CellEditModal';
 import { ProfessorsView } from './components/ProfessorsView';
+import { MateriasView } from './components/MateriasView';
 import { HolidaysView } from './components/HolidaysView';
 import { WorkspaceDispatchView } from './components/WorkspaceDispatchView';
 import { ConfirmModal } from './components/ConfirmModal';
@@ -98,11 +101,12 @@ import {
   ScheduleConflict,
 } from './components/ConflictAuditPanel';
 
-type TabKey = 'grade' | 'professores' | 'feriados' | 'workspace' | 'escola';
+type TabKey = 'grade' | 'professores' | 'materias' | 'feriados' | 'workspace' | 'escola';
 
 const STORAGE_KEYS = {
   registros: 'empmc_2026_registros_v1',
   emails: 'empmc_2026_emails_v1',
+  materias: 'horario_escolar_materias_v1',
   feriados: 'empmc_2026_feriados_v1',
   controle: 'empmc_2026_controle_v1',
   config: 'empmc_2026_dispatch_cfg_v1',
@@ -138,7 +142,7 @@ function lightenHex(hex: string, ratio = 0.5): string {
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>(() => {
     const returnTab = consumeAuthReturnTab();
-    if (returnTab === 'workspace' || returnTab === 'professores' || returnTab === 'feriados') {
+    if (returnTab === 'workspace' || returnTab === 'professores' || returnTab === 'materias' || returnTab === 'feriados') {
       return returnTab;
     }
     try {
@@ -146,6 +150,7 @@ export default function App() {
       if (
         urlTab === 'grade' ||
         urlTab === 'professores' ||
+        urlTab === 'materias' ||
         urlTab === 'feriados' ||
         urlTab === 'workspace' ||
         urlTab === 'escola'
@@ -298,6 +303,10 @@ export default function App() {
       config: readEscolaConfig(),
       registros: loadRegistros(),
       emails,
+      materias: readStorage<MateriaEntry[] | undefined>(
+        STORAGE_KEYS.materias,
+        undefined
+      ),
       feriados,
       controle: readStorage(STORAGE_KEYS.controle, {}),
       dispatchConfig: {
@@ -317,6 +326,9 @@ export default function App() {
   );
   const [emailEntries, setEmailEntries] = useState<EmailEntry[]>(() =>
     cloneEscolaSalva(escolaInicial).emails
+  );
+  const [materias, setMaterias] = useState<MateriaEntry[]>(() =>
+    cloneEscolaSalva(escolaInicial).materias
   );
   const [feriados, setFeriados] = useState<FeriadoItem[]>(() =>
     cloneEscolaSalva(escolaInicial).feriados
@@ -342,12 +354,21 @@ export default function App() {
         config: escolaConfig,
         registros,
         emails: emailEntries,
+        materias,
         feriados,
         controle,
         dispatchConfig,
       })
     );
-  }, [escolaConfig, registros, emailEntries, feriados, controle, dispatchConfig]);
+  }, [
+    escolaConfig,
+    registros,
+    emailEntries,
+    materias,
+    feriados,
+    controle,
+    dispatchConfig,
+  ]);
 
   useEffect(() => {
     saveEscolasState(localStorage, escolasState);
@@ -359,6 +380,9 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.emails, JSON.stringify(emailEntries));
   }, [emailEntries]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.materias, JSON.stringify(materias));
+  }, [materias]);
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.feriados, JSON.stringify(feriados));
   }, [feriados]);
@@ -862,6 +886,28 @@ export default function App() {
     };
   };
 
+  const handleRenameMateria = (
+    siglaAntiga: string,
+    nomeNovo: string,
+    siglaNova: string
+  ) => {
+    const result = renameMateria(
+      { materias, registros, emailEntries, controle },
+      siglaAntiga,
+      nomeNovo,
+      siglaNova
+    );
+    setMaterias(result.materias);
+    setRegistros(result.registros);
+    setEmailEntries(result.emailEntries);
+    setControle(result.controle);
+    return {
+      aulasAtualizadas: result.aulasAtualizadas,
+      professoresAtualizados: result.professoresAtualizados,
+      merged: result.merged,
+    };
+  };
+
   const handleMarkSent = (nomeOriginal: string, email: string) => {
     const chave = normalizar(nomeOriginal);
     const agora = new Date();
@@ -910,6 +956,7 @@ export default function App() {
     setEscolaConfig(clean);
     setRegistros(payload.registros);
     if (payload.emails) setEmailEntries(payload.emails);
+    if (payload.materias) setMaterias(payload.materias);
     if (payload.feriados) setFeriados(payload.feriados);
     if (payload.dispatchConfig) setDispatchConfig(payload.dispatchConfig);
     if (payload.limparControle) setControle({});
@@ -923,6 +970,7 @@ export default function App() {
     config: override ? sanitizeEscolaConfig(override.config) : escolaConfig,
     registros: override ? override.registros : registros,
     emails: override?.emails ?? emailEntries,
+    materias: override?.materias ?? materias,
     feriados: override?.feriados ?? feriados,
     controle: override?.limparControle ? {} : controle,
     dispatchConfig: override?.dispatchConfig ?? dispatchConfig,
@@ -939,6 +987,7 @@ export default function App() {
     setEscolaConfig(copia.config);
     setRegistros(copia.registros);
     setEmailEntries(copia.emails);
+    setMaterias(copia.materias);
     setFeriados(copia.feriados);
     setControle(copia.controle);
     setDispatchConfig(copia.dispatchConfig);
@@ -1062,6 +1111,7 @@ export default function App() {
               [
                 { key: 'grade', label: 'Grade Horária' },
                 { key: 'professores', label: 'Professores' },
+                { key: 'materias', label: 'Matérias' },
                 { key: 'feriados', label: 'Feriados' },
                 { key: 'workspace', label: 'Envios & Agenda' },
                 { key: 'escola', label: 'Escola' },
@@ -1686,6 +1736,7 @@ export default function App() {
             professores={dados.professores}
             coresProf={dados.cores}
             emailEntries={emailEntries}
+            materias={materias}
             controle={controle}
             feriados={feriados}
             dispatchConfig={dispatchConfig}
@@ -1697,6 +1748,18 @@ export default function App() {
               setSelProfessores([prof]);
               setActiveTab('grade');
             }}
+          />
+        )}
+
+        {activeTab === 'materias' && (
+          <MateriasView
+            materias={materias}
+            registros={registros}
+            emailEntries={emailEntries}
+            canEdit={isEditUnlocked}
+            onRequestUnlock={() => setPasswordModalOpen(true)}
+            onUpdateMaterias={setMaterias}
+            onRenameMateria={handleRenameMateria}
           />
         )}
 
@@ -1869,6 +1932,7 @@ export default function App() {
             config={escolaConfig}
             registros={registros}
             emailEntries={emailEntries}
+            materias={materias}
             feriados={feriados}
             controle={controle}
             dispatchConfig={dispatchConfig}
@@ -1901,6 +1965,8 @@ export default function App() {
         dispatchConfig={dispatchConfig}
         feriados={feriados}
         coresProf={dados.cores}
+        materias={materias}
+        professoresCadastro={emailEntries.map((entry) => entry.nome)}
         onRequestUnlock={() => setPasswordModalOpen(true)}
         onRequestSignIn={handleSignIn}
         onSave={handleSaveCell}

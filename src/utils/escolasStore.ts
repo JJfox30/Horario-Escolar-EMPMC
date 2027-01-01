@@ -6,6 +6,7 @@ import {
   EscolaSalva,
   EscolasState,
   FeriadoItem,
+  MateriaEntry,
   RegistroAula,
   TipoRegistro,
 } from '../types/schedule';
@@ -14,6 +15,7 @@ import {
   DEFAULT_ESCOLA_CONFIG,
   sanitizeEscolaConfig,
 } from './escolaConfig';
+import { sanitizeMaterias } from './materiasCadastro';
 import {
   DEFAULT_EMAILS,
   DEFAULT_FERIADOS,
@@ -34,8 +36,11 @@ export interface StorageLike {
   setItem(key: string, value: string): void;
 }
 
-export type EscolaPacote = Omit<EscolaSalva, 'id' | 'atualizadoEm'> &
-  Partial<Pick<EscolaSalva, 'id' | 'atualizadoEm'>>;
+export type EscolaPacote = Omit<
+  EscolaSalva,
+  'id' | 'atualizadoEm' | 'materias'
+> &
+  Partial<Pick<EscolaSalva, 'id' | 'atualizadoEm' | 'materias'>>;
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -171,11 +176,14 @@ export function sanitizeEscolaSalva(
   // Aceita tanto o pacote novo ({ config, registros, ... }) quanto o
   // backup antigo de escola única ({ escolaConfig, registros, ... }).
   const config = sanitizeEscolaConfig(raw.config ?? raw.escolaConfig);
+  const registros = sanitizeRegistros(raw.registros);
+  const emails = sanitizeEmails(raw.emails);
   return {
     id: options.forceNewId ? newEscolaId() : cleanText(raw.id) || newEscolaId(),
     config,
-    registros: sanitizeRegistros(raw.registros),
-    emails: sanitizeEmails(raw.emails),
+    registros,
+    emails,
+    materias: sanitizeMaterias(raw.materias, registros, emails),
     feriados: sanitizeFeriados(raw.feriados),
     controle: sanitizeControle(raw.controle),
     dispatchConfig: sanitizeDispatchConfig(raw.dispatchConfig),
@@ -337,6 +345,7 @@ export function duplicateEscola(source: EscolaSalva): EscolaSalva {
     },
     registros: copia.registros,
     emails: copia.emails,
+    materias: copia.materias,
     feriados: copia.feriados,
     controle: {},
     dispatchConfig: copia.dispatchConfig,
@@ -372,6 +381,7 @@ export interface BackupEscolaPayload {
   escola: EscolaSalva;
   // Campos do backup antigo, para compatibilidade com versões anteriores.
   escolaConfig: EscolaConfig;
+  materias: MateriaEntry[];
   registros: RegistroAula[];
   emails: EmailEntry[];
   feriados: FeriadoItem[];
@@ -386,6 +396,7 @@ export function buildBackupPayload(escola: EscolaSalva): BackupEscolaPayload {
     exportadoEm: new Date().toISOString(),
     escola: copia,
     escolaConfig: copia.config,
+    materias: copia.materias,
     registros: copia.registros,
     emails: copia.emails,
     feriados: copia.feriados,
