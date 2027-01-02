@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, Sparkles, Wand2 } from 'lucide-react';
-import { EscolaConfig, RegistroAula } from '../types/schedule';
+import {
+  EscolaConfig,
+  IndisponibilidadeProfessor,
+  RegistroAula,
+} from '../types/schedule';
 import {
   construirModeloGerador,
   detectarChoquesSala,
@@ -8,11 +12,23 @@ import {
   ResultadoGerador,
   validarGeracao,
 } from '../utils/geradorHorario';
+import {
+  mapaIndisponibilidadesSolver,
+  preferenciasEvitarUltimoHorario,
+  resumoIndisponibilidades,
+} from '../utils/indisponibilidade';
 import { ConfirmModal } from './ConfirmModal';
+import { IndisponibilidadePanel } from './IndisponibilidadePanel';
 
 interface GeradorViewProps {
   config: EscolaConfig;
   registros: RegistroAula[];
+  /** Professores da escola ativa (grade + cadastro). */
+  professores: string[];
+  indisponibilidades: IndisponibilidadeProfessor[];
+  onChangeIndisponibilidades: (
+    lista: IndisponibilidadeProfessor[]
+  ) => void;
   canEdit: boolean;
   onRequestUnlock: () => void;
   onApply: (registros: RegistroAula[]) => void;
@@ -21,6 +37,9 @@ interface GeradorViewProps {
 export const GeradorView: React.FC<GeradorViewProps> = ({
   config,
   registros,
+  professores,
+  indisponibilidades,
+  onChangeIndisponibilidades,
   canEdit,
   onRequestUnlock,
   onApply,
@@ -45,20 +64,42 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
     () => (resultado ? detectarChoquesSala(resultado.registros) : []),
     [resultado]
   );
+  const resumoIndisp = resumoIndisponibilidades(indisponibilidades);
   const podeAplicar =
     !!resultado &&
     resultado.custoDuro === 0 &&
     resultado.naoAlocadas.length === 0 &&
+    resultado.conflitosFixos.length === 0 &&
     errosValidacao.length === 0;
+
+  // Marcação nova invalida a prévia: ela foi gerada com outras restrições.
+  const handleChangeIndisponibilidades = (
+    lista: IndisponibilidadeProfessor[]
+  ) => {
+    onChangeIndisponibilidades(lista);
+    setResultado(null);
+    setErrosValidacao([]);
+    setAplicado(false);
+  };
 
   const gerar = () => {
     setGerando(true);
     setAplicado(false);
     // Deixa a tela atualizar antes do cálculo (síncrono, ~1s).
     setTimeout(() => {
-      const gerado = gerarHorario(modelo, { seed });
+      const opcoes = {
+        seed,
+        indisponibilidades: mapaIndisponibilidadesSolver(
+          config,
+          indisponibilidades
+        ),
+        evitarUltimoHorario: preferenciasEvitarUltimoHorario(
+          indisponibilidades
+        ),
+      };
+      const gerado = gerarHorario(modelo, opcoes);
       setResultado(gerado);
-      setErrosValidacao(validarGeracao(modelo, gerado));
+      setErrosValidacao(validarGeracao(modelo, gerado, opcoes));
       setGerando(false);
     }, 30);
   };
@@ -96,6 +137,10 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
           <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
             {modelo.turmas.length} turmas · {modelo.dias.length} dias ·{' '}
             {modelo.horarios.length} horários
+          </span>
+          <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+            {resumoIndisp.horariosMarcados} horário(s) indisponível(is) de{' '}
+            {resumoIndisp.professores} professor(es)
           </span>
         </div>
         <div className="flex flex-wrap items-end gap-3">
@@ -138,6 +183,16 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
           </p>
         )}
       </section>
+
+      <IndisponibilidadePanel
+        config={config}
+        registros={registros}
+        professores={professores}
+        indisponibilidades={indisponibilidades}
+        canEdit={canEdit}
+        onRequestUnlock={onRequestUnlock}
+        onChange={handleChangeIndisponibilidades}
+      />
 
       <section
         className={`border rounded-lg p-4 sm:p-5 space-y-2 ${
@@ -213,6 +268,18 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
             <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
               {resultado.janelas} janelas de professores
             </span>
+            {resumoIndisp.preferencias > 0 && (
+              <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                {resultado.ultimosHorariosEvitaveis} aula(s) no último
+                horário de quem pediu para evitar
+              </span>
+            )}
+            {resultado.conflitosFixos.length > 0 && (
+              <span className="px-2.5 py-1 rounded-md bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200">
+                {resultado.conflitosFixos.length} bloco(s) fixo(s) em
+                horário indisponível
+              </span>
+            )}
           </div>
 
           {resultado.naoAlocadas.length > 0 && (
@@ -227,13 +294,26 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
               </ul>
             </div>
           )}
+          {resultado.motivosInviabilidade.length > 0 && (
+            <div className="text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-md px-3 py-2 space-y-1">
+              <p className="font-semibold">
+                O que impede zerar os conflitos:
+              </p>
+              <ul className="list-disc pl-5">
+                {resultado.motivosInviabilidade.map((motivo, i) => (
+                  <li key={i}>{motivo}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {resultado.conflitosRestantes.length > 0 && (
             <div className="text-sm text-red-700 dark:text-red-300 space-y-1">
               <p className="font-semibold">Conflitos restantes:</p>
               <ul className="list-disc pl-5">
                 {resultado.conflitosRestantes.map((c, i) => (
                   <li key={i}>
-                    {c.rotulo} no {c.turma}, {c.dia}, {c.horario} aula
+                    {c.rotulo} no {c.turma}, {c.dia}, {c.horario} aula —{' '}
+                    {c.motivo}
                   </li>
                 ))}
               </ul>
@@ -322,7 +402,8 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
             {!podeAplicar && (
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 Aplicar fica liberado quando a prévia estiver sem conflitos,
-                sem aulas de fora e aprovada na validação.
+                sem aulas de fora, sem bloco fixo em horário indisponível e
+                aprovada na validação.
               </span>
             )}
           </div>
@@ -338,7 +419,12 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
             ? [
                 `${resultado.alocadas} aulas regulares redistribuídas, sem conflito de professor ou sala.`,
                 `${modelo.totalFixos} blocos fixos mantidos exatamente como estão.`,
-                'Professores, matérias, turmas, dias, horários e calendário não são alterados.',
+                'Professores, matérias, turmas, dias, horários, calendário e indisponibilidades não são alterados.',
+                ...(resumoIndisp.horariosMarcados > 0
+                  ? [
+                      `Indisponibilidades respeitadas: ${resumoIndisp.horariosMarcados} horário(s) de ${resumoIndisp.professores} professor(es).`,
+                    ]
+                  : []),
                 `Registros: ${registros.length} atuais → ${resultado.registros.length} na grade gerada.`,
               ]
             : []

@@ -25,6 +25,7 @@ import {
   EscolaConfig,
   EscolaSalva,
   FeriadoItem,
+  IndisponibilidadeProfessor,
   RegistroAula,
 } from '../types/schedule';
 import {
@@ -53,6 +54,7 @@ export interface EscolaApplyPayload {
   registros: RegistroAula[];
   emails?: EmailEntry[];
   materias?: MateriaEntry[];
+  indisponibilidades?: IndisponibilidadeProfessor[];
   feriados?: FeriadoItem[];
   dispatchConfig?: DispatchConfig;
   limparControle?: boolean;
@@ -63,6 +65,7 @@ interface SchoolSettingsViewProps {
   registros: RegistroAula[];
   emailEntries: EmailEntry[];
   materias: MateriaEntry[];
+  indisponibilidades: IndisponibilidadeProfessor[];
   feriados: FeriadoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;
@@ -117,6 +120,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
   registros,
   emailEntries,
   materias,
+  indisponibilidades,
   feriados,
   controle,
   dispatchConfig,
@@ -600,6 +604,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         registros,
         emails: emailEntries,
         materias,
+        indisponibilidades,
         feriados,
         controle,
         dispatchConfig,
@@ -612,6 +617,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       registros,
       emails: emailEntries,
       materias,
+      indisponibilidades,
       feriados,
       controle,
       dispatchConfig,

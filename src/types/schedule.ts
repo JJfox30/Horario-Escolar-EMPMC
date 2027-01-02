@@ -98,12 +98,27 @@ export interface DispatchConfig {
   limiteAulasSemanais?: number;
 }
 
+/**
+ * Indisponibilidade de um professor nesta escola, para o Gerador.
+ * `professor` é o rótulo cadastrado (ex.: "CIE KÊNIA"); a identidade é o
+ * nome sem a sigla, como no restante do sistema. `slots` guarda chaves
+ * "dia|horário" com os nomes da configuração da escola (ex.:
+ * "Segunda-feira|1°"). `evitarUltimoHorario` é preferência suave: o
+ * gerador tenta, mas nunca quebra uma restrição dura por ela.
+ */
+export interface IndisponibilidadeProfessor {
+  professor: string;
+  slots: string[];
+  evitarUltimoHorario?: boolean;
+}
+
 export interface EscolaSalva {
   id: string;
   config: EscolaConfig;
   registros: RegistroAula[];
   emails: EmailEntry[];
   materias: MateriaEntry[];
+  indisponibilidades: IndisponibilidadeProfessor[];
   feriados: FeriadoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;

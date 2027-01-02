@@ -394,8 +394,13 @@ export interface OpcoesGerador {
   seed?: number;
   tempoLimiteMs?: number;
   tempoSuaveMs?: number;
-  /** professor normalizado -> slots indisponíveis */
+  /** professor normalizado -> slots indisponíveis (restrição dura) */
   indisponibilidades?: Record<string, Record<number, boolean>>;
+  /**
+   * professor normalizado -> prefere evitar o último horário do dia
+   * (preferência suave: penaliza na fase suave, nunca quebra restrição dura)
+   */
+  evitarUltimoHorario?: Record<string, boolean>;
   /** itemId -> aulas/semana (padrão: carga atual derivada da grade) */
   quantidades?: Record<number, number>;
   /** itemId -> pares geminados exigidos (padrão: detectados) */
@@ -408,6 +413,14 @@ export interface CelulaGerada {
   item?: number;
 }
 
+export interface ConflitoFixoGerador {
+  professor: string;
+  dia: string;
+  horario: string;
+  turma: string;
+  texto: string;
+}
+
 export interface ResultadoGerador {
   seed: number;
   /** turma|slot -> célula da prévia */
@@ -417,7 +430,23 @@ export interface ResultadoGerador {
   totalAulas: number;
   alocadas: number;
   naoAlocadas: { item: number; turma: string; motivo: string }[];
-  conflitosRestantes: { turma: string; rotulo: string; dia: string; horario: string }[];
+  conflitosRestantes: {
+    turma: string;
+    rotulo: string;
+    dia: string;
+    horario: string;
+    motivo: string;
+  }[];
+  /**
+   * Blocos fixos citando professor em horário indisponível. O bloco é
+   * preservado onde está (nunca movido em silêncio); enquanto houver
+   * item aqui, a prévia não deve ser aplicada.
+   */
+  conflitosFixos: ConflitoFixoGerador[];
+  /** Por que não zerou / o que impede, em linguagem direta. Vazio se zerou. */
+  motivosInviabilidade: string[];
+  /** Aulas regulares no último horário de quem pediu para evitar. */
+  ultimosHorariosEvitaveis: number;
   custoDuro: number;
   reinicios: number;
   passos: number;
@@ -774,7 +803,12 @@ export function gerarHorario(
     for (let h = primeiro; h <= ultimo; h++) if (!(mask & (1 << h))) g++;
     return g;
   }
-  function custoSuave(): { janelas: number; custo: number } {
+  const evitarUltimo = opcoes.evitarUltimoHorario || {};
+  function custoSuave(): {
+    janelas: number;
+    custo: number;
+    ultimosEvitaveis: number;
+  } {
     const presenca: Record<string, number> = { ...presencaFixa };
     const porItemDia: Record<string, number> = {};
     aulas.forEach((aula) => {
@@ -797,9 +831,20 @@ export function gerarHorario(
     modelo.itens.forEach((item) => {
       gemTotal += Math.min(gemExigidas[item.id] || 0, paresDoItem(item.id));
     });
+    // Preferência suave: último horário de quem pediu para evitar.
+    let ultimosEvitaveis = 0;
+    aulas.forEach((aula) => {
+      if (evitarUltimo[aula.professorNorm] && aula.slot % nHor === nHor - 1) {
+        ultimosEvitaveis++;
+      }
+    });
     return {
       janelas,
-      custo: janelas * 3 + Math.max(0, repeticoes - gemTotal) * 3,
+      ultimosEvitaveis,
+      custo:
+        janelas * 3 +
+        Math.max(0, repeticoes - gemTotal) * 3 +
+        ultimosEvitaveis * 2,
     };
   }
   const tempoSuaveMs = opcoes.tempoSuaveMs == null ? 800 : opcoes.tempoSuaveMs;
@@ -886,6 +931,39 @@ export function gerarHorario(
     });
   });
 
+  const motivoConflito = (aula: AulaSolver): string => {
+    const slot = aula.slot;
+    const motivos: string[] = [];
+    if (indisp[aula.professorNorm]?.[slot]) {
+      motivos.push('professor indisponível neste dia/horário');
+    }
+    if ((modelo.profFixoOcupado[slot] || {})[aula.professorNorm]) {
+      motivos.push('professor já está em bloco fixo neste horário');
+    }
+    if (
+      aula.salaNorm &&
+      (modelo.salaFixaOcupada[slot] || {})[aula.salaNorm]
+    ) {
+      motivos.push('sala já está em bloco fixo neste horário');
+    }
+    for (const turma of modelo.turmas) {
+      if (turma === aula.turma) continue;
+      const id = ocupante[chaveTS(turma, slot)];
+      if (id == null || id < 0) continue;
+      const outra = aulas[id];
+      if (outra.professorNorm === aula.professorNorm) {
+        motivos.push(`professor também está no ${turma} neste horário`);
+      }
+      if (aula.salaNorm && outra.salaNorm === aula.salaNorm) {
+        motivos.push(`sala também está no ${turma} neste horário`);
+      }
+    }
+    if (deficitGem(aula.item) > 0) {
+      motivos.push('faltam aulas geminadas (duas seguidas) deste item');
+    }
+    return motivos.join('; ') || 'conflito com outra aula';
+  };
+
   const conflitosRestantes =
     melhorCusto > 0
       ? aulasConflitantes().map((aula) => ({
@@ -893,8 +971,86 @@ export function gerarHorario(
           rotulo: modelo.itens[aula.item].rotulo,
           dia: modelo.dias[Math.floor(aula.slot / nHor)],
           horario: modelo.horarios[aula.slot % nHor],
+          motivo: motivoConflito(aula),
         }))
       : [];
+
+  // Nome de exibição com acento (o solver trabalha normalizado: KENIA).
+  const nomeExibicao = (professorNorm: string): string =>
+    modelo.itens.find(
+      (item) => normalizar(item.professor) === professorNorm
+    )?.professor || capitalize(professorNorm);
+
+  // Blocos fixos citando professor indisponível: sinalizar, nunca mover.
+  const conflitosFixos: ConflitoFixoGerador[] = [];
+  Object.entries(modelo.fixos).forEach(([chave, fixo]) => {
+    const slot = Number(chave.split('|')[1]);
+    const texto = buildCellText(
+      fixo.professor,
+      fixo.salaRef,
+      fixo.tipo,
+      fixo.textoOriginal
+    );
+    professoresDaCelula(texto).forEach((citadoNorm) => {
+      if (indisp[citadoNorm]?.[slot]) {
+        conflitosFixos.push({
+          professor: nomeExibicao(citadoNorm),
+          dia: modelo.dias[Math.floor(slot / nHor)],
+          horario: modelo.horarios[slot % nHor],
+          turma: fixo.turma,
+          texto,
+        });
+      }
+    });
+  });
+
+  // Relatório claro do que impede zerar (capacidade x carga etc.).
+  const motivosInviabilidade: string[] = [];
+  conflitosFixos.forEach((c) => {
+    motivosInviabilidade.push(
+      `Bloco fixo "${c.texto}" no ${c.turma}, ${c.dia}, ${c.horario} aula cita ${c.professor} em horário marcado como indisponível. O bloco foi preservado onde está: edite o bloco na grade ou retire a marcação de indisponibilidade.`
+    );
+  });
+  naoAlocadasPrevias.forEach((n) => motivosInviabilidade.push(n.motivo));
+  if (melhorCusto > 0) {
+    const cargaPorProfessor = new Map<string, number>();
+    aulas.forEach((aula) => {
+      cargaPorProfessor.set(
+        aula.professorNorm,
+        (cargaPorProfessor.get(aula.professorNorm) || 0) + 1
+      );
+    });
+    cargaPorProfessor.forEach((carga, professorNorm) => {
+      let capacidade = 0;
+      for (let slot = 0; slot < modelo.nSlots; slot++) {
+        if (indisp[professorNorm]?.[slot]) continue;
+        if ((modelo.profFixoOcupado[slot] || {})[professorNorm]) continue;
+        capacidade++;
+      }
+      if (carga > capacidade) {
+        motivosInviabilidade.push(
+          `${nomeExibicao(professorNorm)} tem ${carga} aulas regulares, mas só ${capacidade} horários disponíveis na semana (descontadas as indisponibilidades e os blocos fixos dele). É impossível zerar sem liberar horários ou reduzir a carga.`
+        );
+      }
+    });
+    modelo.itens.forEach((item) => {
+      const professorNorm = normalizar(item.professor);
+      const vagasDisponiveis = modelo.livres[item.turma].filter(
+        (slot) =>
+          !indisp[professorNorm]?.[slot] &&
+          !(modelo.profFixoOcupado[slot] || {})[professorNorm]
+      ).length;
+      const quantidade = aulas.filter((a) => a.item === item.id).length;
+      if (quantidade > vagasDisponiveis) {
+        motivosInviabilidade.push(
+          `${item.rotulo} no ${item.turma}: ${quantidade} aulas, mas só ${vagasDisponiveis} horários livres da turma fora das indisponibilidades/blocos fixos do professor.`
+        );
+      }
+    });
+    motivosInviabilidade.push(
+      `O gerador não zerou os conflitos em ${reinicios} tentativa(s) (semente ${seed}). Veja os conflitos restantes abaixo; tente outra semente ou relaxe alguma indisponibilidade/aulas geminadas.`
+    );
+  }
 
   return {
     seed,
@@ -904,6 +1060,9 @@ export function gerarHorario(
     alocadas: aulas.length,
     naoAlocadas: naoAlocadasPrevias,
     conflitosRestantes,
+    conflitosFixos,
+    motivosInviabilidade,
+    ultimosHorariosEvitaveis: custoSuave().ultimosEvitaveis,
     custoDuro: melhorCusto,
     reinicios,
     passos: passosTotal,
@@ -968,6 +1127,15 @@ export function validarGeracao(
             `Indisponibilidade violada: ${item.professor} ${dia} ${horario}`
           );
         }
+      }
+      if (cel.tipo === 'fixo') {
+        professoresDaCelula(cel.texto).forEach((citadoNorm) => {
+          if (indisp[citadoNorm]?.[slot]) {
+            erros.push(
+              `Bloco fixo em horário indisponível: ${cel.texto} (${turma}, ${dia}, ${horario} aula)`
+            );
+          }
+        });
       }
     });
   });
