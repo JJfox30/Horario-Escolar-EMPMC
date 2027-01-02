@@ -72,7 +72,7 @@ import {
   replaceEscolaAtiva,
   saveEscolasState,
 } from './utils/escolasStore';
-import { renameProfessor } from './utils/professoresCadastro';
+import { mergeProfessores, renameProfessor } from './utils/professoresCadastro';
 import { renameMateria } from './utils/materiasCadastro';
 import { mergeCalendarioEscolar2027 } from './utils/calendarioEscolar2027';
 import { exportScheduleToPDF } from './utils/pdfExporter';
@@ -88,6 +88,7 @@ import { MultiSelectDropdown } from './components/MultiSelectDropdown';
 import { ScheduleGrid } from './components/ScheduleGrid';
 import { CellEditModal } from './components/CellEditModal';
 import { ProfessorsView } from './components/ProfessorsView';
+import { SimuladorFaltaPanel } from './components/SimuladorFaltaPanel';
 import { MateriasView } from './components/MateriasView';
 import { GeradorView } from './components/GeradorView';
 import { HolidaysView } from './components/HolidaysView';
@@ -1927,24 +1928,33 @@ export default function App() {
         )}
 
         {activeTab === 'professores' && (
-          <ProfessorsView
-            registros={registros}
-            professores={dados.professores}
-            coresProf={dados.cores}
-            emailEntries={emailEntries}
-            materias={materias}
-            controle={controle}
-            feriados={feriados}
-            dispatchConfig={dispatchConfig}
-            canEdit={isEditUnlocked}
-            onRequestUnlock={() => setPasswordModalOpen(true)}
-            onUpdateEmailEntries={setEmailEntries}
-            onRenameProfessor={handleRenameProfessor}
-            onFilterProfessorInGrid={(prof) => {
-              setSelProfessores([prof]);
-              setActiveTab('grade');
-            }}
-          />
+          <div className="space-y-6">
+            <SimuladorFaltaPanel
+              key={escolasState.ativaId}
+              registros={registros}
+              professores={mergeProfessores(dados.professores, emailEntries)}
+              config={escolaConfig}
+              coresProf={dados.cores}
+            />
+            <ProfessorsView
+              registros={registros}
+              professores={dados.professores}
+              coresProf={dados.cores}
+              emailEntries={emailEntries}
+              materias={materias}
+              controle={controle}
+              feriados={feriados}
+              dispatchConfig={dispatchConfig}
+              canEdit={isEditUnlocked}
+              onRequestUnlock={() => setPasswordModalOpen(true)}
+              onUpdateEmailEntries={setEmailEntries}
+              onRenameProfessor={handleRenameProfessor}
+              onFilterProfessorInGrid={(prof) => {
+                setSelProfessores([prof]);
+                setActiveTab('grade');
+              }}
+            />
+          </div>
         )}
 
         {activeTab === 'materias' && (
