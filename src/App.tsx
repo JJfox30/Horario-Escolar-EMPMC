@@ -301,8 +301,8 @@ function AppPrincipal() {
   });
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
   const [exportarPdfOpen, setExportarPdfOpen] = useState(false);
-  // Folha de impressão dedicada (uma página A4 paisagem): grade ou
-  // calendário (um mês por página). null = nenhuma folha montada.
+  // Folha de impressão dedicada (uma página A4 preenchida, paisagem ou
+  // retrato): grade ou calendário (um mês por página). null = nenhuma folha.
   const [impressao, setImpressao] = useState<
     { tipo: 'grade' } | { tipo: 'calendario'; meses: MesReferencia[] } | null
   >(null);
@@ -1703,8 +1703,8 @@ function AppPrincipal() {
             <button
               type="button"
               onClick={() => imprimirFolha({ tipo: 'grade' })}
-              aria-label="Imprimir grade em uma página (paisagem)"
-              title="Imprimir grade em uma página (paisagem)"
+              aria-label="Imprimir grade em uma página preenchida"
+              title="Imprimir grade em uma página preenchida"
               className="inline-flex items-center justify-center w-10 h-10 text-white bg-slate-900 dark:bg-blue-600 rounded-md hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors shrink-0 cursor-pointer"
             >
               <Printer className="w-5 h-5" aria-hidden />
@@ -2837,7 +2837,7 @@ function AppPrincipal() {
     </div>
 
     {/* Folha de impressão dedicada: oculta na tela, uma página A4
-        paisagem por folha (grade inteira ou um mês do calendário). */}
+        preenchida por folha (grade inteira ou um mês do calendário). */}
     {impressao?.tipo === 'grade' && (
       <ImpressaoGrade
         titulo={horarioEscolarTitulo(escolaConfig)}

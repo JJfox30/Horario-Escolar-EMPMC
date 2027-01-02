@@ -1,33 +1,39 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  alturaSemanaCalendarioMm,
+  alturaSemanaCalendarioPct,
+  CREDITO_IMPRESSAO,
   dimensoesGradeImpressa,
   mesesParaImprimir,
-  PAGINA_ALTURA_MM,
 } from '../src/utils/impressao';
 
 describe('dimensoesGradeImpressa', () => {
-  test('grade completa da EMPMC (5 dias × 9 aulas) cabe numa página', () => {
-    const dim = dimensoesGradeImpressa(5, 9, 7);
-    expect(dim.linhas).toBe(45);
-    // Cabeçalho da folha (15mm) + tabela inteira dentro da área útil.
-    expect(18 + dim.alturaLinhaMm * (dim.linhas + 1)).toBeLessThanOrEqual(
-      PAGINA_ALTURA_MM + 0.01
-    );
-    expect(dim.fontePt).toBeGreaterThanOrEqual(5.2);
-    expect(dim.fontePt).toBeLessThanOrEqual(9);
+  test('grade da EMTC (5 dias × 5 aulas × 9 turmas) empilha professor e sala', () => {
+    const dim = dimensoesGradeImpressa(5, 5, 9);
+    expect(dim.linhas).toBe(25);
+    expect(dim.duasLinhas).toBe(true);
+    // Fonte grande o bastante para preencher a página sem ficar miúda.
+    expect(dim.fontePt).toBeGreaterThanOrEqual(8);
+    expect(dim.fontePequena).toBe(false);
   });
 
-  test('grade pequena usa fonte confortável e não sinaliza fonte pequena', () => {
+  test('grade completa da EMPMC (5 dias × 9 aulas) cabe numa página, uma linha por célula', () => {
+    const dim = dimensoesGradeImpressa(5, 9, 7);
+    expect(dim.linhas).toBe(45);
+    expect(dim.duasLinhas).toBe(false);
+    expect(dim.fontePt).toBeGreaterThanOrEqual(5.4);
+    expect(dim.fontePt).toBeLessThanOrEqual(11.5);
+  });
+
+  test('grade pequena (filtro) usa a fonte máxima e não sinaliza fonte pequena', () => {
     const dim = dimensoesGradeImpressa(1, 5, 3);
-    expect(dim.fontePt).toBe(9);
+    expect(dim.fontePt).toBe(11.5);
     expect(dim.fontePequena).toBe(false);
   });
 
   test('muitas turmas reduzem a fonte e sinalizam fonte pequena', () => {
     const dim = dimensoesGradeImpressa(5, 9, 20);
     expect(dim.fontePequena).toBe(true);
-    expect(dim.fontePt).toBeGreaterThanOrEqual(5.2);
+    expect(dim.fontePt).toBeGreaterThanOrEqual(5.4);
   });
 
   test('valores degenerados não quebram', () => {
@@ -57,18 +63,22 @@ describe('mesesParaImprimir', () => {
   });
 });
 
-describe('alturaSemanaCalendarioMm', () => {
-  test('mês de 6 semanas + cabeçalho + legenda cabe numa página', () => {
-    const altura = alturaSemanaCalendarioMm(6);
-    expect(18 + 6 + altura * 6 + 12).toBeLessThanOrEqual(
-      PAGINA_ALTURA_MM + 0.01
-    );
-    expect(altura).toBeGreaterThan(20);
+describe('alturaSemanaCalendarioPct', () => {
+  test('semanas + cabeçalho somam 100% da tabela (página preenchida)', () => {
+    for (const semanas of [4, 5, 6]) {
+      expect(6 + alturaSemanaCalendarioPct(semanas) * semanas).toBeCloseTo(100);
+    }
   });
 
-  test('mês de 5 semanas ganha células mais altas', () => {
-    expect(alturaSemanaCalendarioMm(5)).toBeGreaterThan(
-      alturaSemanaCalendarioMm(6)
+  test('mês de 5 semanas ganha células mais altas que o de 6', () => {
+    expect(alturaSemanaCalendarioPct(5)).toBeGreaterThan(
+      alturaSemanaCalendarioPct(6)
     );
+  });
+});
+
+describe('crédito da impressão', () => {
+  test('marca d’água e rodapé levam o texto exato', () => {
+    expect(CREDITO_IMPRESSAO).toBe('Criado por Jordan Felipe');
   });
 });
