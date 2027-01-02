@@ -5,9 +5,12 @@ import {
   avisosChoqueCompromisso,
   compromissosDoDia,
   compromissosQuadro,
+  etiquetasDoDia,
+  horarioCompacto,
   mesVizinho,
   montarMesCalendario,
   removerCompromisso,
+  resumoAcessivelDia,
   sanitizeCompromissos,
   validarCompromisso,
 } from '../src/utils/compromissos';
@@ -166,6 +169,112 @@ describe('calendário mensal', () => {
     expect(agosto.semanas[0][0].dataBR).toBe('01/08/2027');
     expect(mesVizinho(2027, 11, 1)).toEqual({ ano: 2028, mes: 0 });
     expect(mesVizinho(2027, 0, -1)).toEqual({ ano: 2026, mes: 11 });
+  });
+});
+
+describe('etiquetas do dia no calendário mensal', () => {
+  const carnaval = {
+    id: 'f1',
+    dataBR: '11/02/2027',
+    descricao: 'Recesso de Carnaval',
+    tipo: 'recesso' as const,
+  };
+  const marco = {
+    id: 'f2',
+    dataBR: '11/02/2027',
+    descricao: 'Início do ano letivo',
+    tipo: 'marco' as const,
+  };
+  const conselho: CompromissoItem = {
+    id: 'c-2',
+    titulo: 'Conselho de classe do 1º trimestre',
+    tipo: 'conselho',
+    dataBR: '11/02/2027',
+  };
+  const avaliacao: CompromissoItem = {
+    id: 'c-3',
+    titulo: 'Avaliação de matemática',
+    tipo: 'avaliacao',
+    dataBR: '11/02/2027',
+    inicio: '07:30',
+    turma: '6A',
+    professor: 'CIE KÊNIA',
+  };
+
+  test('ordenação: data discreta no topo, compromissos por horário, demais datas depois', () => {
+    const { visiveis, restantes, total } = etiquetasDoDia(
+      [carnaval, marco],
+      [reuniao, avaliacao, conselho],
+      10
+    );
+    expect(total).toBe(5);
+    expect(restantes).toBe(0);
+    expect(visiveis.map((e) => e.titulo)).toEqual([
+      'Recesso de Carnaval',
+      'Conselho de classe do 1º trimestre', // dia inteiro primeiro
+      'Avaliação de matemática', // 07:30
+      'Reunião pedagógica', // 14:00
+      'Início do ano letivo', // segunda data, depois dos compromissos
+    ]);
+    expect(visiveis[0].origem).toBe('data');
+    expect(visiveis[0].tipoData).toBe('recesso');
+    expect(visiveis[1].horario).toBeUndefined();
+    expect(visiveis[3].horario).toBe('14:00');
+    expect(visiveis[3].tipoCompromisso).toBe('reuniao');
+  });
+
+  test('corte: 3 no computador, 2 no celular, resto vira "+N mais"', () => {
+    const feriados = [carnaval];
+    const compromissos = [reuniao, avaliacao, conselho];
+    const desktop = etiquetasDoDia(feriados, compromissos, 3);
+    expect(desktop.visiveis).toHaveLength(3);
+    expect(desktop.restantes).toBe(1);
+    const celular = etiquetasDoDia(feriados, compromissos, 2);
+    expect(celular.visiveis.map((e) => e.titulo)).toEqual([
+      'Recesso de Carnaval',
+      'Conselho de classe do 1º trimestre',
+    ]);
+    expect(celular.restantes).toBe(2);
+    // Sem limite informado, o padrão é 3.
+    expect(etiquetasDoDia(feriados, compromissos).visiveis).toHaveLength(3);
+  });
+
+  test('dia vazio, só compromisso e título completo para tooltip', () => {
+    expect(etiquetasDoDia([], [])).toEqual({
+      visiveis: [],
+      restantes: 0,
+      total: 0,
+    });
+    const { visiveis } = etiquetasDoDia([], [avaliacao]);
+    expect(visiveis[0].tituloCompleto).toBe(
+      'Avaliação: Avaliação de matemática (07:30 · Turma 6A · CIE KÊNIA)'
+    );
+    expect(visiveis[0].tituloCompleto).not.toContain('KÊNCIA');
+    const data = etiquetasDoDia([{ ...carnaval, tipo: undefined }], []);
+    expect(data.visiveis[0].tipoData).toBe('feriado');
+    expect(data.visiveis[0].tituloCompleto).toBe(
+      'Feriado: Recesso de Carnaval'
+    );
+  });
+
+  test('horário compacto do celular', () => {
+    expect(horarioCompacto('14:00')).toBe('14h');
+    expect(horarioCompacto('14:30')).toBe('14h30');
+    expect(horarioCompacto('07:05')).toBe('7h05');
+    expect(horarioCompacto('')).toBe('');
+  });
+
+  test('resumo acessível lista tudo, sem o corte visual', () => {
+    expect(resumoAcessivelDia('11/02/2027', [], [])).toBe(
+      '11/02/2027, sem feriado ou compromisso. Abrir janela do dia'
+    );
+    expect(
+      resumoAcessivelDia('11/02/2027', [carnaval], [reuniao, conselho])
+    ).toBe(
+      '11/02/2027: recesso: Recesso de Carnaval; ' +
+        'Conselho de classe do 1º trimestre (conselho de classe, dia inteiro); ' +
+        '14:00 Reunião pedagógica (reunião). Abrir janela do dia'
+    );
   });
 });
 

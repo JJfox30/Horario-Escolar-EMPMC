@@ -341,6 +341,138 @@ export function mesVizinho(
   return { ano: data.getFullYear(), mes: data.getMonth() };
 }
 
+// ---- Etiquetas do dia no calendário mensal ----
+
+export type TipoDataCalendario = NonNullable<FeriadoItem['tipo']>;
+
+/** Rótulo do tipo de data do calendário (item antigo sem tipo = feriado). */
+export function rotuloTipoData(tipo: FeriadoItem['tipo']): string {
+  if (tipo === 'marco') return 'Marco';
+  if (tipo === 'condicional') return 'Condicional';
+  if (tipo === 'recesso') return 'Recesso';
+  return 'Feriado';
+}
+
+/**
+ * Horário curto para a etiqueta no celular, onde a célula é estreita:
+ * "14:00" -> "14h", "14:30" -> "14h30", "07:05" -> "7h05".
+ */
+export function horarioCompacto(inicio: string): string {
+  const m = String(inicio || '')
+    .trim()
+    .match(/^(\d{2}):(\d{2})$/);
+  if (!m) return inicio || '';
+  const hora = String(Number(m[1]));
+  return m[2] === '00' ? `${hora}h` : `${hora}h${m[2]}`;
+}
+
+/** Uma faixinha colorida dentro da célula do dia. */
+export interface EtiquetaDia {
+  id: string;
+  origem: 'data' | 'compromisso';
+  /** Tipo da data (feriado/recesso/marco/condicional), se origem 'data'. */
+  tipoData?: TipoDataCalendario;
+  /** Tipo do compromisso, se origem 'compromisso'. */
+  tipoCompromisso?: TipoCompromisso;
+  /** "14:00" quando o compromisso tem horário; ausente = dia inteiro. */
+  horario?: string;
+  /** Texto visível da etiqueta (a tela trunca com reticências). */
+  titulo: string;
+  /** Texto completo, para title/tooltip da etiqueta. */
+  tituloCompleto: string;
+}
+
+export interface EtiquetasDoDia {
+  /** Etiquetas que cabem na célula, já ordenadas. */
+  visiveis: EtiquetaDia[];
+  /** Quantas ficaram de fora (viram "+N mais"). */
+  restantes: number;
+  total: number;
+}
+
+function etiquetaDeData(f: FeriadoItem): EtiquetaDia {
+  return {
+    id: f.id,
+    origem: 'data',
+    tipoData: f.tipo || 'feriado',
+    titulo: f.descricao,
+    tituloCompleto: `${rotuloTipoData(f.tipo)}: ${f.descricao}`,
+  };
+}
+
+function etiquetaDeCompromisso(c: CompromissoItem): EtiquetaDia {
+  const detalhes = [
+    horarioCompromisso(c),
+    c.turma ? `Turma ${c.turma}` : '',
+    c.professor || '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return {
+    id: c.id,
+    origem: 'compromisso',
+    tipoCompromisso: c.tipo,
+    ...(c.inicio ? { horario: c.inicio } : {}),
+    titulo: c.titulo,
+    tituloCompleto: `${rotuloTipoCompromisso(c.tipo)}: ${c.titulo} (${detalhes})`,
+  };
+}
+
+/**
+ * Etiquetas da célula do dia, com corte para caber sem estourar a célula.
+ *
+ * Ordenação: a primeira data do calendário (feriado/recesso/marco/
+ * condicional) abre a célula, discreta, porque explica o dia (ex.: sem
+ * aula); em seguida vêm os compromissos — dia inteiro primeiro, depois
+ * por horário —, que são o destaque visual; datas adicionais só entram
+ * depois dos compromissos, para nunca empurrar um compromisso para fora
+ * do corte. O que passar do limite vira "+N mais" e continua acessível
+ * na janela do dia.
+ */
+export function etiquetasDoDia(
+  feriados: FeriadoItem[],
+  compromissos: CompromissoItem[],
+  limite = 3
+): EtiquetasDoDia {
+  const ordenadas: EtiquetaDia[] = [
+    ...(feriados.length ? [etiquetaDeData(feriados[0])] : []),
+    ...ordenarCompromissos(compromissos).map(etiquetaDeCompromisso),
+    ...feriados.slice(1).map(etiquetaDeData),
+  ];
+  const corte = Math.max(0, Math.floor(limite));
+  return {
+    visiveis: ordenadas.slice(0, corte),
+    restantes: Math.max(0, ordenadas.length - corte),
+    total: ordenadas.length,
+  };
+}
+
+/**
+ * Resumo do dia para leitores de tela (aria-label da célula): lista tudo,
+ * sem o corte visual das etiquetas.
+ */
+export function resumoAcessivelDia(
+  dataBR: string,
+  feriados: FeriadoItem[],
+  compromissos: CompromissoItem[]
+): string {
+  const itens = [
+    ...feriados.map(
+      (f) => `${rotuloTipoData(f.tipo).toLowerCase()}: ${f.descricao}`
+    ),
+    ...ordenarCompromissos(compromissos).map((c) => {
+      const tipo = rotuloTipoCompromisso(c.tipo).toLowerCase();
+      return c.inicio
+        ? `${c.inicio} ${c.titulo} (${tipo})`
+        : `${c.titulo} (${tipo}, dia inteiro)`;
+    }),
+  ];
+  if (!itens.length) {
+    return `${dataBR}, sem feriado ou compromisso. Abrir janela do dia`;
+  }
+  return `${dataBR}: ${itens.join('; ')}. Abrir janela do dia`;
+}
+
 // ---- Aviso de choque com aula ----
 
 /**
