@@ -1,17 +1,25 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, Sparkles, Wand2 } from 'lucide-react';
 import {
+  CargaAlvoEntry,
   EscolaConfig,
   IndisponibilidadeProfessor,
+  MateriaEntry,
   RegistroAula,
 } from '../types/schedule';
 import {
   construirModeloGerador,
   detectarChoquesSala,
   gerarHorario,
+  ModeloGerador,
   ResultadoGerador,
   validarGeracao,
 } from '../utils/geradorHorario';
+import {
+  gerarAPartirCargaAlvo,
+  resumoCargaAlvo,
+  validarCargaAlvo,
+} from '../utils/cargaAlvo';
 import {
   mapaIndisponibilidadesSolver,
   preferenciasEvitarUltimoHorario,
@@ -24,27 +32,36 @@ import {
 import { ComparacaoPreviaPanel } from './ComparacaoPreviaPanel';
 import { ConfirmModal } from './ConfirmModal';
 import { IndisponibilidadePanel } from './IndisponibilidadePanel';
+import { CargaAlvoPanel } from './CargaAlvoPanel';
 
 interface GeradorViewProps {
   config: EscolaConfig;
   registros: RegistroAula[];
+  materias: MateriaEntry[];
   /** Professores da escola ativa (grade + cadastro). */
   professores: string[];
   indisponibilidades: IndisponibilidadeProfessor[];
   onChangeIndisponibilidades: (
     lista: IndisponibilidadeProfessor[]
   ) => void;
+  cargaAlvo: CargaAlvoEntry[];
+  onChangeCargaAlvo: (lista: CargaAlvoEntry[]) => void;
   canEdit: boolean;
   onRequestUnlock: () => void;
   onApply: (registros: RegistroAula[]) => void;
 }
 
+type FonteGerador = 'grade-atual' | 'carga-alvo';
+
 export const GeradorView: React.FC<GeradorViewProps> = ({
   config,
   registros,
+  materias,
   professores,
   indisponibilidades,
   onChangeIndisponibilidades,
+  cargaAlvo,
+  onChangeCargaAlvo,
   canEdit,
   onRequestUnlock,
   onApply,
@@ -56,6 +73,8 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
   const [confirmandoAplicar, setConfirmandoAplicar] = useState(false);
   const [aplicado, setAplicado] = useState(false);
   const [destacarAlteradas, setDestacarAlteradas] = useState(true);
+  const [fonte, setFonte] = useState<FonteGerador>('grade-atual');
+  const [modeloPrevia, setModeloPrevia] = useState<ModeloGerador | null>(null);
 
   const modelo = useMemo(
     () => construirModeloGerador(config, registros),
@@ -65,7 +84,24 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
     () => detectarChoquesSala(registros),
     [registros]
   );
-  const totalCarga = modelo.itens.reduce((s, it) => s + it.quantidade, 0);
+  const totalCargaAtual = modelo.itens.reduce((s, it) => s + it.quantidade, 0);
+  const resumoCarga = resumoCargaAlvo(cargaAlvo);
+  const totalCarga =
+    fonte === 'carga-alvo' ? resumoCarga.totalAulas : totalCargaAtual;
+  const problemasCargaAlvo = useMemo(
+    () =>
+      validarCargaAlvo({
+        config,
+        registros,
+        cargaAlvo,
+        materias,
+        indisponibilidades,
+      }),
+    [config, registros, cargaAlvo, materias, indisponibilidades]
+  );
+  const errosCargaAlvo = problemasCargaAlvo.filter(
+    (p) => p.severidade === 'erro'
+  );
   const choquesPrevia = useMemo(
     () => (resultado ? detectarChoquesSala(resultado.registros) : []),
     [resultado]
@@ -102,13 +138,25 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
     errosValidacao.length === 0;
 
   // Marcação nova invalida a prévia: ela foi gerada com outras restrições.
+  const invalidarPrevia = () => {
+    setResultado(null);
+    setModeloPrevia(null);
+    setErrosValidacao([]);
+    setAplicado(false);
+  };
   const handleChangeIndisponibilidades = (
     lista: IndisponibilidadeProfessor[]
   ) => {
     onChangeIndisponibilidades(lista);
-    setResultado(null);
-    setErrosValidacao([]);
-    setAplicado(false);
+    invalidarPrevia();
+  };
+  const handleChangeCargaAlvo = (lista: CargaAlvoEntry[]) => {
+    onChangeCargaAlvo(lista);
+    invalidarPrevia();
+  };
+  const handleChangeFonte = (novaFonte: FonteGerador) => {
+    setFonte(novaFonte);
+    invalidarPrevia();
   };
 
   const gerar = () => {
@@ -126,9 +174,13 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
           indisponibilidades
         ),
       };
-      const gerado = gerarHorario(modelo, opcoes);
+      const { modelo: modeloUsado, resultado: gerado } =
+        fonte === 'carga-alvo'
+          ? gerarAPartirCargaAlvo(config, registros, cargaAlvo, materias, opcoes)
+          : { modelo, resultado: gerarHorario(modelo, opcoes) };
+      setModeloPrevia(modeloUsado);
       setResultado(gerado);
-      setErrosValidacao(validarGeracao(modelo, gerado, opcoes));
+      setErrosValidacao(validarGeracao(modeloUsado, gerado, opcoes));
       setGerando(false);
     }, 30);
   };
@@ -139,6 +191,7 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
     setConfirmandoAplicar(false);
     setAplicado(true);
     setResultado(null);
+    setModeloPrevia(null);
     setErrosValidacao([]);
   };
 
@@ -150,15 +203,51 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
           Gerador automático de grade
         </h2>
         <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-          Gera uma grade nova a partir dos dados já cadastrados desta escola:
-          a carga de cada professor/turma é contada da grade atual, os blocos
-          fixos (vivência, conexão, pré-médio, clubes etc.) ficam onde estão
-          e o resultado é uma <strong>prévia</strong> — a grade atual só muda
-          se você aplicar e confirmar.
+          Gera uma grade nova a partir dos dados já cadastrados desta escola.
+          Na fonte <strong>Grade atual</strong> (padrão), a carga de cada
+          professor/turma é contada da grade de hoje; na fonte{' '}
+          <strong>Carga-alvo</strong>, ela vem do cadastro de aulas/semana
+          por matéria × turma logo abaixo. Os blocos fixos (vivência,
+          conexão, pré-médio, clubes etc.) ficam onde estão e o resultado é
+          uma <strong>prévia</strong> — a grade atual só muda se você
+          aplicar e confirmar.
         </p>
+        <div
+          className="flex flex-wrap gap-2"
+          role="radiogroup"
+          aria-label="Fonte da carga do gerador"
+        >
+          {(
+            [
+              ['grade-atual', 'Grade atual'],
+              ['carga-alvo', 'Carga-alvo'],
+            ] as [FonteGerador, string][]
+          ).map(([valor, rotulo]) => (
+            <button
+              key={valor}
+              type="button"
+              role="radio"
+              aria-checked={fonte === valor}
+              onClick={() => handleChangeFonte(valor)}
+              className={`px-3 py-1.5 text-sm font-medium rounded-md border cursor-pointer ${
+                fonte === valor
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+              }`}
+            >
+              {rotulo}
+            </button>
+          ))}
+          <span className="text-xs text-slate-500 dark:text-slate-400 self-center">
+            {fonte === 'carga-alvo'
+              ? 'A prévia usa o cadastro de carga-alvo desta escola.'
+              : 'A prévia usa a carga contada da grade atual.'}
+          </span>
+        </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
-            {totalCarga} aulas regulares
+            {totalCarga} aulas regulares (
+            {fonte === 'carga-alvo' ? 'carga-alvo' : 'grade atual'})
           </span>
           <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
             {modelo.totalFixos} blocos fixos preservados
@@ -200,9 +289,17 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
         </div>
         {totalCarga === 0 && (
           <p className="text-sm text-amber-700 dark:text-amber-300">
-            Esta escola ainda não tem aulas regulares na grade, então não há
-            carga para o gerador distribuir. Lance ou importe uma grade
-            primeiro.
+            {fonte === 'carga-alvo'
+              ? 'A carga-alvo desta escola ainda está vazia. Importe a carga atual no painel abaixo ou adicione linhas de matéria × turma.'
+              : 'Esta escola ainda não tem aulas regulares na grade, então não há carga para o gerador distribuir. Lance ou importe uma grade primeiro — ou cadastre a carga-alvo abaixo.'}
+          </p>
+        )}
+        {fonte === 'carga-alvo' && errosCargaAlvo.length > 0 && (
+          <p className="text-sm text-red-700 dark:text-red-300 flex items-start gap-1.5">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            A carga-alvo tem {errosCargaAlvo.length} inconsistência(s) —
+            veja o painel abaixo antes de gerar. A prévia pode ser gerada
+            para conferir, mas não pode ser aplicada enquanto elas existirem.
           </p>
         )}
         {aplicado && (
@@ -212,6 +309,18 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
           </p>
         )}
       </section>
+
+      <CargaAlvoPanel
+        config={config}
+        registros={registros}
+        materias={materias}
+        professores={professores}
+        indisponibilidades={indisponibilidades}
+        cargaAlvo={cargaAlvo}
+        canEdit={canEdit}
+        onRequestUnlock={onRequestUnlock}
+        onChange={handleChangeCargaAlvo}
+      />
 
       <IndisponibilidadePanel
         config={config}
@@ -325,7 +434,7 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
               <ul className="list-disc pl-5">
                 {resultado.naoAlocadas.map((n, i) => (
                   <li key={i}>
-                    {modelo.itens[n.item]?.rotulo} ({n.turma}) — {n.motivo}
+                    {n.rotulo || modeloPrevia?.itens[n.item]?.rotulo || modelo.itens[n.item]?.rotulo} ({n.turma}) — {n.motivo}
                   </li>
                 ))}
               </ul>
@@ -374,7 +483,7 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
                   <th className="border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-left">
                     Dia / Aula
                   </th>
-                  {modelo.turmas.map((turma) => (
+                  {(modeloPrevia || modelo).turmas.map((turma) => (
                     <th
                       key={turma}
                       className="border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-left"
@@ -385,15 +494,15 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {modelo.dias.map((dia, di) =>
-                  modelo.horarios.map((horario, hi) => {
-                    const slot = di * modelo.nHor + hi;
+                {(modeloPrevia || modelo).dias.map((dia, di) =>
+                  (modeloPrevia || modelo).horarios.map((horario, hi) => {
+                    const slot = di * (modeloPrevia || modelo).nHor + hi;
                     return (
                       <tr key={`${dia}-${horario}`}>
                         <th className="border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-left whitespace-nowrap">
                           {config.dias[di]?.label || dia} · {horario}
                         </th>
-                        {modelo.turmas.map((turma) => {
+                        {(modeloPrevia || modelo).turmas.map((turma) => {
                           const cel = resultado.grade[`${turma}|${slot}`];
                           const alterada = celulasAlteradas.get(
                             chaveCelulaComparacao(turma, dia, horario)
@@ -473,7 +582,7 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
             ? [
                 `${resultado.alocadas} aulas regulares redistribuídas, sem conflito de professor ou sala.`,
                 `${modelo.totalFixos} blocos fixos mantidos exatamente como estão.`,
-                'Professores, matérias, turmas, dias, horários, calendário e indisponibilidades não são alterados.',
+                'Professores, matérias, turmas, dias, horários, calendário, indisponibilidades e carga-alvo não são alterados.',
                 ...(resumoIndisp.horariosMarcados > 0
                   ? [
                       `Indisponibilidades respeitadas: ${resumoIndisp.horariosMarcados} horário(s) de ${resumoIndisp.professores} professor(es).`,

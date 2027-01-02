@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CargaAlvoEntry,
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
@@ -75,6 +76,10 @@ import {
 } from './utils/escolasStore';
 import { mergeProfessores, renameProfessor } from './utils/professoresCadastro';
 import { renomearProfessorIndisponibilidade } from './utils/indisponibilidade';
+import {
+  renomearMateriaCargaAlvo,
+  renomearProfessorCargaAlvo,
+} from './utils/cargaAlvo';
 import { renameMateria } from './utils/materiasCadastro';
 import { mergeCalendarioEscolar2027 } from './utils/calendarioEscolar2027';
 import { exportScheduleToPDF } from './utils/pdfExporter';
@@ -124,6 +129,7 @@ const STORAGE_KEYS = {
   emails: 'empmc_2026_emails_v1',
   materias: 'horario_escolar_materias_v1',
   indisponibilidades: 'horario_escolar_indisponibilidades_v1',
+  cargaAlvo: 'horario_escolar_carga_alvo_v1',
   feriados: 'empmc_2026_feriados_v1',
   migCalendario2027: 'horario_escolar_mig_calendario_2027_v1',
   controle: 'empmc_2026_controle_v1',
@@ -329,6 +335,10 @@ export default function App() {
       indisponibilidades: readStorage<
         IndisponibilidadeProfessor[] | undefined
       >(STORAGE_KEYS.indisponibilidades, undefined),
+      cargaAlvo: readStorage<CargaAlvoEntry[] | undefined>(
+        STORAGE_KEYS.cargaAlvo,
+        undefined
+      ),
       feriados,
       controle: readStorage(STORAGE_KEYS.controle, {}),
       dispatchConfig: {
@@ -370,6 +380,9 @@ export default function App() {
   const [indisponibilidades, setIndisponibilidades] = useState<
     IndisponibilidadeProfessor[]
   >(() => cloneEscolaSalva(escolaInicial).indisponibilidades);
+  const [cargaAlvo, setCargaAlvo] = useState<CargaAlvoEntry[]>(
+    () => cloneEscolaSalva(escolaInicial).cargaAlvo
+  );
   const [feriados, setFeriados] = useState<FeriadoItem[]>(() =>
     cloneEscolaSalva(escolaInicial).feriados
   );
@@ -396,6 +409,7 @@ export default function App() {
         emails: emailEntries,
         materias,
         indisponibilidades,
+        cargaAlvo,
         feriados,
         controle,
         dispatchConfig,
@@ -407,6 +421,7 @@ export default function App() {
     emailEntries,
     materias,
     indisponibilidades,
+    cargaAlvo,
     feriados,
     controle,
     dispatchConfig,
@@ -431,6 +446,9 @@ export default function App() {
       JSON.stringify(indisponibilidades)
     );
   }, [indisponibilidades]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.cargaAlvo, JSON.stringify(cargaAlvo));
+  }, [cargaAlvo]);
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.feriados, JSON.stringify(feriados));
   }, [feriados]);
@@ -995,6 +1013,9 @@ export default function App() {
     setIndisponibilidades((prev) =>
       renomearProfessorIndisponibilidade(prev, nomeAntigo, nomeNovo)
     );
+    setCargaAlvo((prev) =>
+      renomearProfessorCargaAlvo(prev, nomeAntigo, nomeNovo)
+    );
     setSelProfessores((prev) =>
       prev?.map((prof) =>
         normalizar(prof) === normalizar(nomeAntigo) ? nomeNovo : prof
@@ -1021,6 +1042,9 @@ export default function App() {
     setRegistros(result.registros);
     setEmailEntries(result.emailEntries);
     setControle(result.controle);
+    setCargaAlvo((prev) =>
+      renomearMateriaCargaAlvo(prev, siglaAntiga, siglaNova)
+    );
     return {
       aulasAtualizadas: result.aulasAtualizadas,
       professoresAtualizados: result.professoresAtualizados,
@@ -1079,6 +1103,7 @@ export default function App() {
     if (payload.materias) setMaterias(payload.materias);
     if (payload.indisponibilidades)
       setIndisponibilidades(payload.indisponibilidades);
+    if (payload.cargaAlvo) setCargaAlvo(payload.cargaAlvo);
     if (payload.feriados) setFeriados(payload.feriados);
     if (payload.dispatchConfig) setDispatchConfig(payload.dispatchConfig);
     if (payload.limparControle) setControle({});
@@ -1094,6 +1119,7 @@ export default function App() {
     emails: override?.emails ?? emailEntries,
     materias: override?.materias ?? materias,
     indisponibilidades: override?.indisponibilidades ?? indisponibilidades,
+    cargaAlvo: override?.cargaAlvo ?? cargaAlvo,
     feriados: override?.feriados ?? feriados,
     controle: override?.limparControle ? {} : controle,
     dispatchConfig: override?.dispatchConfig ?? dispatchConfig,
@@ -1112,6 +1138,7 @@ export default function App() {
     setEmailEntries(copia.emails);
     setMaterias(copia.materias);
     setIndisponibilidades(copia.indisponibilidades);
+    setCargaAlvo(copia.cargaAlvo);
     setFeriados(copia.feriados);
     setControle(copia.controle);
     setDispatchConfig(copia.dispatchConfig);
@@ -2169,9 +2196,12 @@ export default function App() {
             key={escolasState.ativaId}
             config={escolaConfig}
             registros={registros}
+            materias={materias}
             professores={mergeProfessores(dados.professores, emailEntries)}
             indisponibilidades={indisponibilidades}
             onChangeIndisponibilidades={setIndisponibilidades}
+            cargaAlvo={cargaAlvo}
+            onChangeCargaAlvo={setCargaAlvo}
             canEdit={isEditUnlocked}
             onRequestUnlock={() => setPasswordModalOpen(true)}
             onApply={(nextRegistros) => {
@@ -2188,6 +2218,7 @@ export default function App() {
             emailEntries={emailEntries}
             materias={materias}
             indisponibilidades={indisponibilidades}
+            cargaAlvo={cargaAlvo}
             feriados={feriados}
             controle={controle}
             dispatchConfig={dispatchConfig}
