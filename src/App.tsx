@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BarChart3,
   CalendarCheck,
   CalendarOff,
@@ -103,6 +104,14 @@ import {
   GradeConflictAlert,
   ScheduleConflict,
 } from './components/ConflictAuditPanel';
+import {
+  analisarTroca,
+  CelulaRef,
+  chaveCelula,
+  descreverCelula,
+  descreverConflito,
+  mesmaCelula,
+} from './utils/trocaAulas';
 
 type TabKey = 'grade' | 'gerador' | 'professores' | 'materias' | 'feriados' | 'workspace' | 'escola';
 
@@ -587,6 +596,75 @@ export default function App() {
     registro?: RegistroAula;
   } | null>(null);
   const [confirmRestoreSchedule, setConfirmRestoreSchedule] = useState(false);
+
+  // Troca assistida de aulas: modo separado da edição normal de célula.
+  // Origem selecionada -> toque no destino abre a prévia; nada muda sem
+  // confirmar. Esc ou o botão Cancelar saem do modo.
+  const [modoTroca, setModoTroca] = useState(false);
+  const [trocaOrigem, setTrocaOrigem] = useState<CelulaRef | null>(null);
+  const [trocaPendente, setTrocaPendente] = useState<{
+    origem: CelulaRef;
+    destino: CelulaRef;
+  } | null>(null);
+
+  const sairModoTroca = () => {
+    setModoTroca(false);
+    setTrocaOrigem(null);
+    setTrocaPendente(null);
+  };
+
+  useEffect(() => {
+    if (!isEditUnlocked && modoTroca) sairModoTroca();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditUnlocked, modoTroca]);
+
+  useEffect(() => {
+    if (!modoTroca) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (trocaPendente) setTrocaPendente(null);
+      else if (trocaOrigem) setTrocaOrigem(null);
+      else sairModoTroca();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modoTroca, trocaOrigem, trocaPendente]);
+
+  const handleSelectCellGrade = (cell: {
+    dia: string;
+    horario: string;
+    turma: string;
+    registro?: RegistroAula;
+  }) => {
+    if (!modoTroca) {
+      setEditingCell(cell);
+      return;
+    }
+    const celula: CelulaRef = {
+      dia: cell.dia,
+      horario: cell.horario,
+      turma: cell.turma,
+    };
+    if (!trocaOrigem) {
+      // Origem precisa ter aula; célula livre sem origem não faz nada.
+      if (cell.registro) setTrocaOrigem(celula);
+      return;
+    }
+    if (mesmaCelula(trocaOrigem, celula)) {
+      setTrocaOrigem(null);
+      return;
+    }
+    setTrocaPendente({ origem: trocaOrigem, destino: celula });
+  };
+
+  const analiseTrocaPendente = useMemo(
+    () =>
+      trocaPendente
+        ? analisarTroca(registros, trocaPendente.origem, trocaPendente.destino)
+        : null,
+    [registros, trocaPendente]
+  );
 
   const salasDisponiveis = dados.salas || [];
 
@@ -1581,6 +1659,31 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    onClick={() => {
+                      if (!isEditUnlocked) {
+                        setPasswordModalOpen(true);
+                        return;
+                      }
+                      if (modoTroca) sairModoTroca();
+                      else setModoTroca(true);
+                    }}
+                    aria-pressed={modoTroca}
+                    title={
+                      isEditUnlocked
+                        ? 'Trocar duas aulas de lugar com prévia e checagem de conflitos'
+                        : 'Desbloqueie a edição para trocar aulas'
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      modoTroca
+                        ? 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700'
+                        : 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60'
+                    }`}
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    Trocar aulas
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleExportPDF}
                     disabled={filteredResult.filtrado.length === 0}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -1752,6 +1855,50 @@ export default function App() {
               </div>
             </div>
 
+            {modoTroca && (
+              <section
+                className="bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/70 rounded-lg px-3.5 py-2.5 flex flex-wrap items-center gap-2 no-print"
+                aria-label="Modo trocar aulas"
+              >
+                <ArrowLeftRight className="w-4 h-4 text-blue-700 dark:text-blue-300 shrink-0" />
+                <span className="text-sm text-blue-900 dark:text-blue-100">
+                  {trocaOrigem ? (
+                    <>
+                      Origem:{' '}
+                      <strong>
+                        {descreverCelula(
+                          trocaOrigem,
+                          registros.find(
+                            (r) => chaveCelula(r) === chaveCelula(trocaOrigem)
+                          )
+                        )}
+                      </strong>
+                      {' — agora toque na célula de destino (outra aula ou horário livre).'}
+                    </>
+                  ) : (
+                    'Modo trocar aulas: toque na aula de origem.'
+                  )}
+                </span>
+                {trocaOrigem && (
+                  <button
+                    type="button"
+                    onClick={() => setTrocaOrigem(null)}
+                    className="px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 rounded hover:bg-blue-100 dark:hover:bg-blue-950/60 transition-colors cursor-pointer"
+                  >
+                    Limpar origem
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={sairModoTroca}
+                  className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-blue-600 rounded hover:bg-blue-700 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Sair do modo troca
+                </button>
+              </section>
+            )}
+
             {/* Weekly Timetable Matrix / Mobile Cards */}
             <ScheduleGrid
               registros={filteredResult.filtrado}
@@ -1770,8 +1917,10 @@ export default function App() {
               todayDia={todayStatus.diaName}
               currentHorario={todayStatus.horarioAtual}
               conflictMap={conflictMap}
+              swapMode={modoTroca}
+              swapOriginKey={trocaOrigem ? chaveCelula(trocaOrigem) : null}
               onToggleSort={handleToggleSort}
-              onSelectCell={setEditingCell}
+              onSelectCell={handleSelectCellGrade}
               onResetFilters={limparFiltros}
             />
           </div>
@@ -2055,6 +2204,66 @@ export default function App() {
         }}
         onCancel={() => setConfirmRestoreSchedule(false)}
       />
+
+      {analiseTrocaPendente && (
+        <ConfirmModal
+          open
+          title={
+            analiseTrocaPendente.tipo === 'troca'
+              ? 'Confirmar troca de aulas?'
+              : 'Confirmar movimentação de aula?'
+          }
+          description={
+            analiseTrocaPendente.conflitosNovos.length > 0
+              ? 'Atenção: esta troca cria conflito novo na grade (detalhes abaixo). Você pode confirmar mesmo assim — o alerta de conflitos vai sinalizar.'
+              : 'Confira a prévia abaixo. Nada muda até você confirmar.'
+          }
+          details={[
+            `${descreverCelula(analiseTrocaPendente.origem, analiseTrocaPendente.registroOrigem)}  →  vai para ${descreverCelula(analiseTrocaPendente.destino)}`,
+            ...(analiseTrocaPendente.registroDestino
+              ? [
+                  `${descreverCelula(analiseTrocaPendente.destino, analiseTrocaPendente.registroDestino)}  →  vai para ${descreverCelula(analiseTrocaPendente.origem)}`,
+                ]
+              : ['O horário de origem fica livre.']),
+            ...(analiseTrocaPendente.origemFixo
+              ? [
+                  '⚠ A origem é bloco fixo/coletivo — no Gerador esses blocos ficam onde estão.',
+                ]
+              : []),
+            ...(analiseTrocaPendente.destinoFixo
+              ? [
+                  '⚠ O destino é bloco fixo/coletivo — no Gerador esses blocos ficam onde estão.',
+                ]
+              : []),
+            ...analiseTrocaPendente.conflitosNovos.map(
+              (c) => `⚠ Cria conflito: ${descreverConflito(c)}`
+            ),
+            ...analiseTrocaPendente.conflitosResolvidos.map(
+              (c) => `✓ Resolve conflito: ${descreverConflito(c)}`
+            ),
+            ...(analiseTrocaPendente.conflitosNovos.length === 0 &&
+            analiseTrocaPendente.conflitosResolvidos.length === 0
+              ? ['Sem mudança nos conflitos da grade.']
+              : []),
+          ]}
+          confirmLabel={
+            analiseTrocaPendente.conflitosNovos.length > 0
+              ? 'Trocar mesmo assim'
+              : analiseTrocaPendente.tipo === 'troca'
+                ? 'Confirmar troca'
+                : 'Mover aula'
+          }
+          variant={
+            analiseTrocaPendente.conflitosNovos.length > 0 ? 'danger' : 'primary'
+          }
+          onConfirm={() => {
+            setRegistros(analiseTrocaPendente.registrosResultantes);
+            setTrocaPendente(null);
+            setTrocaOrigem(null);
+          }}
+          onCancel={() => setTrocaPendente(null)}
+        />
+      )}
 
       <ProfessorWorkloadModal
         professor={gradeSummaryProf}
