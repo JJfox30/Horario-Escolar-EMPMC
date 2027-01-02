@@ -1,0 +1,353 @@
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Lock, Sparkles, Wand2 } from 'lucide-react';
+import { EscolaConfig, RegistroAula } from '../types/schedule';
+import {
+  construirModeloGerador,
+  detectarChoquesSala,
+  gerarHorario,
+  ResultadoGerador,
+  validarGeracao,
+} from '../utils/geradorHorario';
+import { ConfirmModal } from './ConfirmModal';
+
+interface GeradorViewProps {
+  config: EscolaConfig;
+  registros: RegistroAula[];
+  canEdit: boolean;
+  onRequestUnlock: () => void;
+  onApply: (registros: RegistroAula[]) => void;
+}
+
+export const GeradorView: React.FC<GeradorViewProps> = ({
+  config,
+  registros,
+  canEdit,
+  onRequestUnlock,
+  onApply,
+}) => {
+  const [seed, setSeed] = useState(2027);
+  const [gerando, setGerando] = useState(false);
+  const [resultado, setResultado] = useState<ResultadoGerador | null>(null);
+  const [errosValidacao, setErrosValidacao] = useState<string[]>([]);
+  const [confirmandoAplicar, setConfirmandoAplicar] = useState(false);
+  const [aplicado, setAplicado] = useState(false);
+
+  const modelo = useMemo(
+    () => construirModeloGerador(config, registros),
+    [config, registros]
+  );
+  const choquesAtuais = useMemo(
+    () => detectarChoquesSala(registros),
+    [registros]
+  );
+  const totalCarga = modelo.itens.reduce((s, it) => s + it.quantidade, 0);
+  const choquesPrevia = useMemo(
+    () => (resultado ? detectarChoquesSala(resultado.registros) : []),
+    [resultado]
+  );
+  const podeAplicar =
+    !!resultado &&
+    resultado.custoDuro === 0 &&
+    resultado.naoAlocadas.length === 0 &&
+    errosValidacao.length === 0;
+
+  const gerar = () => {
+    setGerando(true);
+    setAplicado(false);
+    // Deixa a tela atualizar antes do cálculo (síncrono, ~1s).
+    setTimeout(() => {
+      const gerado = gerarHorario(modelo, { seed });
+      setResultado(gerado);
+      setErrosValidacao(validarGeracao(modelo, gerado));
+      setGerando(false);
+    }, 30);
+  };
+
+  const aplicar = () => {
+    if (!resultado) return;
+    onApply(resultado.registros);
+    setConfirmandoAplicar(false);
+    setAplicado(true);
+    setResultado(null);
+    setErrosValidacao([]);
+  };
+
+  return (
+    <div className="space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-3">
+        <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <Wand2 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+          Gerador automático de grade
+        </h2>
+        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          Gera uma grade nova a partir dos dados já cadastrados desta escola:
+          a carga de cada professor/turma é contada da grade atual, os blocos
+          fixos (vivência, conexão, pré-médio, clubes etc.) ficam onde estão
+          e o resultado é uma <strong>prévia</strong> — a grade atual só muda
+          se você aplicar e confirmar.
+        </p>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+            {totalCarga} aulas regulares
+          </span>
+          <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+            {modelo.totalFixos} blocos fixos preservados
+          </span>
+          <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+            {modelo.turmas.length} turmas · {modelo.dias.length} dias ·{' '}
+            {modelo.horarios.length} horários
+          </span>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-sm text-slate-700 dark:text-slate-200">
+            <span className="block mb-1 font-medium">Semente</span>
+            <input
+              type="number"
+              step={1}
+              value={seed}
+              onChange={(e) => setSeed(parseInt(e.target.value, 10) || 0)}
+              className="w-28 px-2.5 py-2 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+              aria-label="Semente do gerador"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={gerar}
+            disabled={gerando || totalCarga === 0}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4" />
+            {gerando ? 'Gerando…' : 'Gerar prévia'}
+          </button>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            Mesma semente, mesmo resultado. Troque a semente para outra
+            proposta.
+          </span>
+        </div>
+        {totalCarga === 0 && (
+          <p className="text-sm text-amber-700 dark:text-amber-300">
+            Esta escola ainda não tem aulas regulares na grade, então não há
+            carga para o gerador distribuir. Lance ou importe uma grade
+            primeiro.
+          </p>
+        )}
+        {aplicado && (
+          <p className="text-sm text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4" />
+            Grade gerada aplicada. Confira na aba Grade Horária.
+          </p>
+        )}
+      </section>
+
+      <section
+        className={`border rounded-lg p-4 sm:p-5 space-y-2 ${
+          choquesAtuais.length
+            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
+            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+        }`}
+      >
+        <h3 className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          {choquesAtuais.length ? (
+            <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+          ) : (
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          )}
+          Choques de sala na grade atual: {choquesAtuais.length}
+        </h3>
+        {choquesAtuais.length === 0 ? (
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Nenhuma sala está em duas turmas ao mesmo tempo.
+          </p>
+        ) : (
+          <>
+            <p className="text-sm text-slate-700 dark:text-slate-300">
+              Sinalizados abaixo, sem correção silenciosa. A prévia gerada
+              não repete esses choques.
+            </p>
+            <ul className="space-y-1.5 text-sm text-slate-800 dark:text-slate-200">
+              {choquesAtuais.map((choque, i) => (
+                <li
+                  key={i}
+                  className="bg-white/70 dark:bg-slate-900/60 border border-amber-200 dark:border-amber-900 rounded-md px-3 py-2"
+                >
+                  <strong>
+                    {choque.dia}, {choque.horario} aula — {choque.sala}
+                  </strong>{' '}
+                  em {choque.turmas.join(' e ')}: {choque.aulas.join(' × ')}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      {resultado && (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-3">
+          <h3 className="font-semibold text-slate-900 dark:text-slate-100">
+            Prévia gerada (semente {resultado.seed})
+          </h3>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+              {resultado.alocadas}/{resultado.totalAulas} aulas alocadas
+            </span>
+            <span
+              className={`px-2.5 py-1 rounded-md ${
+                resultado.custoDuro === 0
+                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200'
+              }`}
+            >
+              {resultado.custoDuro === 0
+                ? 'Zero conflito duro'
+                : `${resultado.custoDuro} conflito(s) duro(s) restante(s)`}
+            </span>
+            <span
+              className={`px-2.5 py-1 rounded-md ${
+                choquesPrevia.length === 0
+                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-200'
+              }`}
+            >
+              {choquesPrevia.length} choque(s) de sala na prévia
+            </span>
+            <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+              {resultado.janelas} janelas de professores
+            </span>
+          </div>
+
+          {resultado.naoAlocadas.length > 0 && (
+            <div className="text-sm text-red-700 dark:text-red-300 space-y-1">
+              <p className="font-semibold">Aulas que não couberam:</p>
+              <ul className="list-disc pl-5">
+                {resultado.naoAlocadas.map((n, i) => (
+                  <li key={i}>
+                    {modelo.itens[n.item]?.rotulo} ({n.turma}) — {n.motivo}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {resultado.conflitosRestantes.length > 0 && (
+            <div className="text-sm text-red-700 dark:text-red-300 space-y-1">
+              <p className="font-semibold">Conflitos restantes:</p>
+              <ul className="list-disc pl-5">
+                {resultado.conflitosRestantes.map((c, i) => (
+                  <li key={i}>
+                    {c.rotulo} no {c.turma}, {c.dia}, {c.horario} aula
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {errosValidacao.length > 0 && (
+            <div className="text-sm text-red-700 dark:text-red-300 space-y-1">
+              <p className="font-semibold">Validação da prévia:</p>
+              <ul className="list-disc pl-5">
+                {errosValidacao.map((erro, i) => (
+                  <li key={i}>{erro}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr>
+                  <th className="border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-left">
+                    Dia / Aula
+                  </th>
+                  {modelo.turmas.map((turma) => (
+                    <th
+                      key={turma}
+                      className="border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-left"
+                    >
+                      {turma}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {modelo.dias.map((dia, di) =>
+                  modelo.horarios.map((horario, hi) => {
+                    const slot = di * modelo.nHor + hi;
+                    return (
+                      <tr key={`${dia}-${horario}`}>
+                        <th className="border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-left whitespace-nowrap">
+                          {config.dias[di]?.label || dia} · {horario}
+                        </th>
+                        {modelo.turmas.map((turma) => {
+                          const cel = resultado.grade[`${turma}|${slot}`];
+                          return (
+                            <td
+                              key={turma}
+                              className={`border border-slate-200 dark:border-slate-700 px-2 py-1.5 align-top ${
+                                cel?.tipo === 'fixo'
+                                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                  : 'text-slate-800 dark:text-slate-200'
+                              }`}
+                            >
+                              {cel?.texto || '—'}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            {canEdit ? (
+              <button
+                type="button"
+                onClick={() => setConfirmandoAplicar(true)}
+                disabled={!podeAplicar}
+                className="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-md hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              >
+                Aplicar esta grade
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onRequestUnlock}
+                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
+              >
+                <Lock className="w-4 h-4" />
+                Desbloquear edição para aplicar
+              </button>
+            )}
+            {!podeAplicar && (
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Aplicar fica liberado quando a prévia estiver sem conflitos,
+                sem aulas de fora e aprovada na validação.
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+
+      <ConfirmModal
+        open={confirmandoAplicar}
+        title="Aplicar a grade gerada?"
+        description="A grade atual desta escola será substituída pela prévia gerada. Confira o impacto antes de continuar."
+        details={
+          resultado
+            ? [
+                `${resultado.alocadas} aulas regulares redistribuídas, sem conflito de professor ou sala.`,
+                `${modelo.totalFixos} blocos fixos mantidos exatamente como estão.`,
+                'Professores, matérias, turmas, dias, horários e calendário não são alterados.',
+                `Registros: ${registros.length} atuais → ${resultado.registros.length} na grade gerada.`,
+              ]
+            : []
+        }
+        confirmLabel="Aplicar grade gerada"
+        variant="danger"
+        onConfirm={aplicar}
+        onCancel={() => setConfirmandoAplicar(false)}
+      />
+    </div>
+  );
+};
