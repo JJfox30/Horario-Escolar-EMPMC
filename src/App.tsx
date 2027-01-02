@@ -89,6 +89,7 @@ import { ScheduleGrid } from './components/ScheduleGrid';
 import { CellEditModal } from './components/CellEditModal';
 import { ProfessorsView } from './components/ProfessorsView';
 import { SimuladorFaltaPanel } from './components/SimuladorFaltaPanel';
+import { GradeProfessorPanel } from './components/GradeProfessorPanel';
 import { MateriasView } from './components/MateriasView';
 import { GeradorView } from './components/GeradorView';
 import { HolidaysView } from './components/HolidaysView';
@@ -1931,6 +1932,13 @@ export default function App() {
           <div className="space-y-6">
             <SimuladorFaltaPanel
               key={escolasState.ativaId}
+              registros={registros}
+              professores={mergeProfessores(dados.professores, emailEntries)}
+              config={escolaConfig}
+              coresProf={dados.cores}
+            />
+            <GradeProfessorPanel
+              key={`grade-${escolasState.ativaId}`}
               registros={registros}
               professores={mergeProfessores(dados.professores, emailEntries)}
               config={escolaConfig}
