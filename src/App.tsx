@@ -111,6 +111,13 @@ import {
 import { GeradorView } from './components/GeradorView';
 import { HolidaysView } from './components/HolidaysView';
 import { ModoQuadroView } from './components/ModoQuadroView';
+import { CompartilharLinkPanel } from './components/CompartilharLinkPanel';
+import { LinkSomenteLeituraView } from './components/LinkSomenteLeituraView';
+import {
+  decodificarSnapshotLeitura,
+  extrairValorLeitura,
+  SnapshotLeitura,
+} from './utils/linkSomenteLeitura';
 import { WorkspaceDispatchView } from './components/WorkspaceDispatchView';
 import { ConfirmModal } from './components/ConfirmModal';
 import { PasswordModal } from './components/PasswordModal';
@@ -184,7 +191,78 @@ function lightenHex(hex: string, ratio = 0.5): string {
   return `rgb(${lr}, ${lg}, ${lb})`;
 }
 
+/**
+ * Link somente leitura (#leitura=...): abre direto na página de leitura,
+ * sem carregar escolas salvas, cadastros, autenticação ou edição — só o
+ * retrato que veio no link. Hash malformado mostra erro tratado, sem
+ * quebrar o app. Sem hash de leitura, o sistema abre normalmente.
+ */
 export default function App() {
+  const [valorLeitura, setValorLeitura] = useState<string | null>(() =>
+    typeof window === 'undefined'
+      ? null
+      : extrairValorLeitura(window.location.hash)
+  );
+  const [snapshotLeitura, setSnapshotLeitura] =
+    useState<SnapshotLeitura | null>(null);
+  const [erroLeitura, setErroLeitura] = useState<string | null>(null);
+  const [isDarkLeitura, setIsDarkLeitura] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.theme);
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const onHashChange = () =>
+      setValorLeitura(extrairValorLeitura(window.location.hash));
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (valorLeitura === null) return;
+    let ativo = true;
+    setSnapshotLeitura(null);
+    setErroLeitura(null);
+    decodificarSnapshotLeitura(valorLeitura).then((resultado) => {
+      if (!ativo) return;
+      if (resultado.ok) setSnapshotLeitura(resultado.snapshot);
+      else setErroLeitura(resultado.erro);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [valorLeitura]);
+
+  useEffect(() => {
+    if (valorLeitura === null) return;
+    document.documentElement.classList.toggle('dark', isDarkLeitura);
+    document.title = snapshotLeitura
+      ? snapshotLeitura.tipo === 'turma'
+        ? `Turma ${snapshotLeitura.alvo} — somente leitura`
+        : `${snapshotLeitura.alvo} — somente leitura`
+      : 'Grade somente leitura';
+  }, [valorLeitura, isDarkLeitura, snapshotLeitura]);
+
+  if (valorLeitura !== null) {
+    return (
+      <LinkSomenteLeituraView
+        snapshot={snapshotLeitura}
+        erro={erroLeitura}
+        isDark={isDarkLeitura}
+        onToggleTema={() => setIsDarkLeitura((prev) => !prev)}
+      />
+    );
+  }
+  return <AppPrincipal />;
+}
+
+function AppPrincipal() {
   const [activeTab, setActiveTab] = useState<TabKey>(() => {
     const returnTab = consumeAuthReturnTab();
     if (returnTab === 'workspace' || returnTab === 'professores' || returnTab === 'materias' || returnTab === 'feriados') {
@@ -1802,6 +1880,13 @@ export default function App() {
 
         {activeTab === 'grade' && (
           <div className="space-y-5">
+            <CompartilharLinkPanel
+              key={`link-${escolasState.ativaId}`}
+              config={escolaConfig}
+              registros={registros}
+              turmas={dados.turmas}
+              professores={mergeProfessores(dados.professores, emailEntries)}
+            />
             {/* Print-only Header */}
             <div className="hidden print-only mb-3">
               <h1 className="text-lg font-bold text-slate-900">
