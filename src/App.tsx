@@ -100,6 +100,7 @@ import { IOSInstallModal, PWAStatusBanners } from './components/PWAInstallBanner
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   detectScheduleConflicts,
+  GradeConflictAlert,
   ScheduleConflict,
 } from './components/ConflictAuditPanel';
 
@@ -1451,6 +1452,32 @@ export default function App() {
                 )}
               </div>
             </div>
+
+            {/* Alerta de conflitos da grade manual (só sinaliza) */}
+            <GradeConflictAlert
+              conflitos={scheduleConflicts}
+              onFilterSlotInGrid={(dia, horario) => {
+                const diaGrade =
+                  dados.dias.find(
+                    (d) => normalizar(d) === normalizar(dia)
+                  ) || dia;
+                const horarioGrade =
+                  dados.horarios.find(
+                    (h) => normalizar(h) === normalizar(horario)
+                  ) || horario;
+                setSelDias([diaGrade]);
+                setSelHorarios([horarioGrade]);
+                setOnlyConflicts(true);
+              }}
+              onEditConflictCell={(registro) =>
+                setEditingCell({
+                  dia: registro.dia,
+                  horario: registro.horario,
+                  turma: registro.turma,
+                  registro,
+                })
+              }
+            />
 
             {/* Filters Panel */}
             <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5 sm:p-5 space-y-4 no-print">
