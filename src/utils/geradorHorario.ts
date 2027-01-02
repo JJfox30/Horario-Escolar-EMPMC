@@ -62,7 +62,7 @@ export function ehBlocoFixoTexto(texto: string): boolean {
   return PREFIXOS_FIXOS.some((t) => v === t || v.indexOf(t) === 0);
 }
 
-function ehRegistroFixo(registro: RegistroAula): boolean {
+export function ehRegistroFixo(registro: RegistroAula): boolean {
   if (registro.tipo !== 'regular') return true;
   return ehBlocoFixoTexto(
     buildCellText(
