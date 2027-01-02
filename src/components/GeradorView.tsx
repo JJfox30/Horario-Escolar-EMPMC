@@ -17,6 +17,11 @@ import {
   preferenciasEvitarUltimoHorario,
   resumoIndisponibilidades,
 } from '../utils/indisponibilidade';
+import {
+  chaveCelulaComparacao,
+  compararPreviaComAtual,
+} from '../utils/compararPrevia';
+import { ComparacaoPreviaPanel } from './ComparacaoPreviaPanel';
 import { ConfirmModal } from './ConfirmModal';
 import { IndisponibilidadePanel } from './IndisponibilidadePanel';
 
@@ -50,6 +55,7 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
   const [errosValidacao, setErrosValidacao] = useState<string[]>([]);
   const [confirmandoAplicar, setConfirmandoAplicar] = useState(false);
   const [aplicado, setAplicado] = useState(false);
+  const [destacarAlteradas, setDestacarAlteradas] = useState(true);
 
   const modelo = useMemo(
     () => construirModeloGerador(config, registros),
@@ -65,6 +71,29 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
     [resultado]
   );
   const resumoIndisp = resumoIndisponibilidades(indisponibilidades);
+  // Comparação somente leitura da prévia com a grade atual (antes de aplicar).
+  const comparacao = useMemo(
+    () =>
+      resultado
+        ? compararPreviaComAtual({
+            config,
+            registrosAtuais: registros,
+            registrosPrevia: resultado.registros,
+            indisponibilidades,
+          })
+        : null,
+    [config, registros, resultado, indisponibilidades]
+  );
+  const celulasAlteradas = useMemo(
+    () =>
+      new Map(
+        (comparacao?.celulasAlteradas || []).map((celula) => [
+          celula.chave,
+          celula,
+        ])
+      ),
+    [comparacao]
+  );
   const podeAplicar =
     !!resultado &&
     resultado.custoDuro === 0 &&
@@ -282,6 +311,14 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
             )}
           </div>
 
+          {comparacao && (
+            <ComparacaoPreviaPanel
+              comparacao={comparacao}
+              destacarAlteradas={destacarAlteradas}
+              onChangeDestacarAlteradas={setDestacarAlteradas}
+            />
+          )}
+
           {resultado.naoAlocadas.length > 0 && (
             <div className="text-sm text-red-700 dark:text-red-300 space-y-1">
               <p className="font-semibold">Aulas que não couberam:</p>
@@ -358,16 +395,33 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
                         </th>
                         {modelo.turmas.map((turma) => {
                           const cel = resultado.grade[`${turma}|${slot}`];
+                          const alterada = celulasAlteradas.get(
+                            chaveCelulaComparacao(turma, dia, horario)
+                          );
+                          const destacar =
+                            destacarAlteradas && !!alterada;
                           return (
                             <td
                               key={turma}
-                              className={`border border-slate-200 dark:border-slate-700 px-2 py-1.5 align-top ${
-                                cel?.tipo === 'fixo'
-                                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                                  : 'text-slate-800 dark:text-slate-200'
+                              title={
+                                alterada
+                                  ? `Antes: ${alterada.antes || '(vazia)'} → Prévia: ${alterada.depois || '(vazia)'}`
+                                  : undefined
+                              }
+                              className={`border px-2 py-1.5 align-top ${
+                                destacar
+                                  ? 'border-amber-400 dark:border-amber-600 bg-amber-100 dark:bg-amber-950/60 text-slate-900 dark:text-amber-100'
+                                  : cel?.tipo === 'fixo'
+                                    ? 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                    : 'border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
                               }`}
                             >
                               {cel?.texto || '—'}
+                              {destacar && (
+                                <span className="block text-[0.65rem] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                                  alterada
+                                </span>
+                              )}
                             </td>
                           );
                         })}
@@ -423,6 +477,11 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
                 ...(resumoIndisp.horariosMarcados > 0
                   ? [
                       `Indisponibilidades respeitadas: ${resumoIndisp.horariosMarcados} horário(s) de ${resumoIndisp.professores} professor(es).`,
+                    ]
+                  : []),
+                ...(comparacao
+                  ? [
+                      `Impacto: ${comparacao.mudam} aula(s) mudam de lugar e ${comparacao.permanecem} permanecem; choques de sala ${comparacao.conflitosSalaAntes} → ${comparacao.conflitosSalaDepois}, janelas ${comparacao.janelasAntes} → ${comparacao.janelasDepois}.`,
                     ]
                   : []),
                 `Registros: ${registros.length} atuais → ${resultado.registros.length} na grade gerada.`,
