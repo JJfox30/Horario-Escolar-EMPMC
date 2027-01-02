@@ -304,10 +304,14 @@ function AppPrincipal() {
   // Folha de impressão dedicada (uma página A4 preenchida, paisagem ou
   // retrato): grade ou calendário (um mês por página). null = nenhuma folha.
   const [impressao, setImpressao] = useState<
-    { tipo: 'grade' } | { tipo: 'calendario'; meses: MesReferencia[] } | null
+    | { tipo: 'grade' }
+    | { tipo: 'calendario'; meses: MesReferencia[]; ocultarDomingo: boolean }
+    | null
   >(null);
   const imprimirFolha = (
-    pedido: { tipo: 'grade' } | { tipo: 'calendario'; meses: MesReferencia[] }
+    pedido:
+      | { tipo: 'grade' }
+      | { tipo: 'calendario'; meses: MesReferencia[]; ocultarDomingo: boolean }
   ) => {
     setImpressao(pedido);
     // Espera a folha montar antes de abrir a janela de impressão.
@@ -2490,8 +2494,8 @@ function AppPrincipal() {
             }
             onRestoreDefaults={() => setFeriados(DEFAULT_FERIADOS)}
             onUpdateCompromissos={setCompromissos}
-            onImprimirCalendario={(meses) =>
-              imprimirFolha({ tipo: 'calendario', meses })
+            onImprimirCalendario={(meses, ocultarDomingo) =>
+              imprimirFolha({ tipo: 'calendario', meses, ocultarDomingo })
             }
           />
         )}
@@ -2857,6 +2861,7 @@ function AppPrincipal() {
         meses={impressao.meses}
         feriados={feriados}
         compromissos={compromissos}
+        ocultarDomingo={impressao.ocultarDomingo}
       />
     )}
     </>

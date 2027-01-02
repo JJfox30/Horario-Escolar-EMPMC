@@ -113,3 +113,80 @@ export function alturaSemanaCalendarioPct(semanas: number): number {
   const cabecalhoPct = 6;
   return (100 - cabecalhoPct) / Math.max(1, semanas);
 }
+
+/** Célula mínima de um dia do mês, para a lógica de ocultar o domingo. */
+export interface CelulaSemanaImpressao {
+  data: Date;
+  mesAtual: boolean;
+  feriados: unknown[];
+  compromissos: unknown[];
+}
+
+/**
+ * Semanas do calendário impresso. Com `ocultarDomingo`, a coluna de
+ * domingo sai e a folha mostra só segunda a sábado (6 colunas mais
+ * largas); sem a opção, as semanas vão como estão (domingo a sábado).
+ * A tela do calendário não muda — a opção é só da impressão.
+ */
+export function semanasParaImpressao<T extends CelulaSemanaImpressao>(
+  semanas: T[][],
+  ocultarDomingo: boolean
+): T[][] {
+  if (!ocultarDomingo) return semanas;
+  return semanas.map((semana) =>
+    semana.filter((celula) => celula.data.getDay() !== 0)
+  );
+}
+
+export interface ItensDomingosOcultos {
+  compromissos: number;
+  datas: number;
+  total: number;
+}
+
+/**
+ * Quantos compromissos e datas do calendário (feriado/recesso/marco/
+ * condicional) caem nos domingos DO MÊS impresso e ficariam fora da folha
+ * ao ocultar o domingo. Serve para a nota discreta na folha — nada some
+ * sem aviso. Domingos de outro mês que completam a grade não contam.
+ */
+export function itensDomingosOcultos(
+  semanas: CelulaSemanaImpressao[][]
+): ItensDomingosOcultos {
+  let compromissos = 0;
+  let datas = 0;
+  semanas.flat().forEach((celula) => {
+    if (celula.mesAtual && celula.data.getDay() === 0) {
+      compromissos += celula.compromissos.length;
+      datas += celula.feriados.length;
+    }
+  });
+  return { compromissos, datas, total: compromissos + datas };
+}
+
+/**
+ * Nota impressa quando há item em domingo oculto, ex.:
+ * "Domingos ocultos nesta folha: 2 compromissos e 1 data do calendário —
+ * veja na tela do app." Sem item em domingo, devolve null (sem nota).
+ */
+export function notaDomingosOcultos(
+  itens: ItensDomingosOcultos
+): string | null {
+  if (itens.total === 0) return null;
+  const partes: string[] = [];
+  if (itens.compromissos > 0) {
+    partes.push(
+      itens.compromissos === 1
+        ? '1 compromisso'
+        : `${itens.compromissos} compromissos`
+    );
+  }
+  if (itens.datas > 0) {
+    partes.push(
+      itens.datas === 1
+        ? '1 data do calendário'
+        : `${itens.datas} datas do calendário`
+    );
+  }
+  return `Domingos ocultos nesta folha: ${partes.join(' e ')} — veja na tela do app.`;
+}

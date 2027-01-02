@@ -291,7 +291,7 @@ export const GUIA_SECOES: GuiaSecao[] = [
           'O ícone de impressora da linha superior imprime o quadro de horários inteiro numa única página A4, preenchendo a folha toda — em paisagem ou em retrato, se o celular imprimir assim. Na aba Calendário, o botão Imprimir gera o mês exibido numa página preenchida, com as etiquetas dos compromissos ocupando a célula do dia e a legenda de cores; dá para imprimir 3, 6 ou 12 meses de uma vez, um mês por página. Toda folha impressa leva a marca d’água e o crédito “Criado por Jordan Felipe” no rodapé.',
         passos: [
           'Grade: toque no ícone de impressora no topo. Se houver filtros ativos, imprime a grade filtrada da tela.',
-          'Calendário: abra a aba Calendário, escolha quantos meses a partir do mês exibido e toque em Imprimir.',
+          'Calendário: abra a aba Calendário, escolha quantos meses a partir do mês exibido e toque em Imprimir. Marque “Ocultar domingo” para a folha sair só de segunda a sábado, com colunas mais largas (a tela continua mostrando o domingo; se houver compromisso ou feriado em domingo, a folha avisa numa nota).',
           'Na janela de impressão, confira o A4; paisagem é o ideal, mas em retrato a folha também preenche a página inteira, sem sobrar metade em branco.',
         ],
       },
@@ -360,6 +360,15 @@ export const GUIA_SECOES: GuiaSecao[] = [
 ];
 
 export const TIMELINE_ATUALIZACOES: AtualizacaoTimeline[] = [
+  {
+    data: '02/01/2027',
+    titulo: 'Ocultar domingo na impressão do calendário',
+    itens: [
+      'Nova opção “Ocultar domingo” ao lado do botão Imprimir do calendário: a folha sai só de segunda a sábado, com 6 colunas mais largas e etiquetas maiores, continuando uma página por mês em paisagem ou retrato.',
+      'A tela do calendário não muda. Se houver compromisso ou data em domingo do mês impresso, a folha traz uma nota discreta avisando — nada some sem aviso.',
+      'A escolha fica guardada neste aparelho.',
+    ],
+  },
   {
     data: '02/01/2027',
     titulo: 'Impressão que preenche a página (paisagem e retrato)',
