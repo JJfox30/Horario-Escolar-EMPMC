@@ -1,5 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarOff, Maximize, Minimize, Moon, Sun } from 'lucide-react';
+import {
+  CalendarOff,
+  Cloud,
+  CloudDrizzle,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
+  CloudSnow,
+  CloudSun,
+  Droplets,
+  Maximize,
+  Minimize,
+  Moon,
+  Sun,
+} from 'lucide-react';
+import {
+  buscarClima,
+  CLIMA_LOCAL_PADRAO,
+  ClimaQuadro,
+  IconeClima,
+} from '../utils/climaOpenMeteo';
 import {
   EscolaConfig,
   FeriadoItem,
@@ -86,6 +106,34 @@ export function ModoQuadroView({
     () => montarQuadroDoDia(config, feriados, agora),
     [config, feriados, agora]
   );
+
+  // Clima (Open-Meteo): busca ao abrir e a cada 30 min. Em erro, mantém o
+  // último valor com aviso discreto; sem nenhum valor, esconde o clima.
+  // Nunca quebra o quadro.
+  const climaLocal = config.climaLocal || CLIMA_LOCAL_PADRAO;
+  const [clima, setClima] = useState<ClimaQuadro | null>(null);
+  const [climaDesatualizado, setClimaDesatualizado] = useState(false);
+  useEffect(() => {
+    let cancelado = false;
+    const atualizar = async () => {
+      try {
+        const novo = await buscarClima(climaLocal);
+        if (!cancelado) {
+          setClima(novo);
+          setClimaDesatualizado(false);
+        }
+      } catch {
+        if (!cancelado) setClimaDesatualizado(true);
+      }
+    };
+    void atualizar();
+    const timer = window.setInterval(atualizar, 30 * 60 * 1000);
+    return () => {
+      cancelado = true;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [climaLocal.cidade, climaLocal.latitude, climaLocal.longitude]);
 
   // Dia exibido na grade: hoje, se letivo; senão o próximo dia letivo.
   const diaGrade = quadro.letivo
@@ -180,6 +228,35 @@ export function ModoQuadroView({
             <p className="capitalize text-slate-700 dark:text-slate-200 text-[clamp(1rem,2vw,1.7rem)]">
               {quadro.dataExtenso}
             </p>
+            {clima && (
+              <p
+                className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-slate-800 dark:text-slate-100 text-[clamp(1rem,2vw,1.7rem)]"
+                aria-label={`Clima em ${clima.cidade}: ${Math.round(clima.temperaturaAtual)} graus, ${clima.condicao.texto}`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <IconeDoClima icone={clima.condicao.icone} />
+                  {Math.round(clima.temperaturaAtual)}°C
+                </span>
+                <span>{clima.condicao.texto}</span>
+                {clima.minima !== null && clima.maxima !== null && (
+                  <span className="tabular-nums">
+                    {Math.round(clima.minima)}°–{Math.round(clima.maxima)}°
+                  </span>
+                )}
+                {clima.chanceChuva !== null && (
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <Droplets className="h-[0.9em] w-[0.9em]" aria-hidden />
+                    {Math.round(clima.chanceChuva)}%
+                  </span>
+                )}
+                <span className="font-medium opacity-75">{clima.cidade}</span>
+                {climaDesatualizado && (
+                  <span className="text-[0.65em] font-medium opacity-75">
+                    (clima pode estar desatualizado)
+                  </span>
+                )}
+              </p>
+            )}
             {simulacao && (
               <span className="mt-1 inline-block rounded bg-amber-200 px-2 py-0.5 text-sm font-bold text-amber-950">
                 Simulação de horário (parâmetro simular na URL)
@@ -309,6 +386,28 @@ export function ModoQuadroView({
       </div>
     </div>
   );
+}
+
+function IconeDoClima({ icone }: { icone: IconeClima }) {
+  const classe = 'h-[1.1em] w-[1.1em]';
+  switch (icone) {
+    case 'sol':
+      return <Sun className={classe} aria-hidden />;
+    case 'sol-nuvem':
+      return <CloudSun className={classe} aria-hidden />;
+    case 'neblina':
+      return <CloudFog className={classe} aria-hidden />;
+    case 'chuvisco':
+      return <CloudDrizzle className={classe} aria-hidden />;
+    case 'chuva':
+      return <CloudRain className={classe} aria-hidden />;
+    case 'neve':
+      return <CloudSnow className={classe} aria-hidden />;
+    case 'temporal':
+      return <CloudLightning className={classe} aria-hidden />;
+    default:
+      return <Cloud className={classe} aria-hidden />;
+  }
 }
 
 function LinhaQuadro({
