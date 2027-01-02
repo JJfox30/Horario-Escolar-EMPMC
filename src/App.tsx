@@ -32,6 +32,7 @@ import {
   EscolaSalva,
   EscolasState,
   FeriadoItem,
+  IndisponibilidadeProfessor,
   RegistroAula,
 } from './types/schedule';
 import {
@@ -73,6 +74,7 @@ import {
   saveEscolasState,
 } from './utils/escolasStore';
 import { mergeProfessores, renameProfessor } from './utils/professoresCadastro';
+import { renomearProfessorIndisponibilidade } from './utils/indisponibilidade';
 import { renameMateria } from './utils/materiasCadastro';
 import { mergeCalendarioEscolar2027 } from './utils/calendarioEscolar2027';
 import { exportScheduleToPDF } from './utils/pdfExporter';
@@ -121,6 +123,7 @@ const STORAGE_KEYS = {
   registros: 'empmc_2026_registros_v1',
   emails: 'empmc_2026_emails_v1',
   materias: 'horario_escolar_materias_v1',
+  indisponibilidades: 'horario_escolar_indisponibilidades_v1',
   feriados: 'empmc_2026_feriados_v1',
   migCalendario2027: 'horario_escolar_mig_calendario_2027_v1',
   controle: 'empmc_2026_controle_v1',
@@ -323,6 +326,9 @@ export default function App() {
         STORAGE_KEYS.materias,
         undefined
       ),
+      indisponibilidades: readStorage<
+        IndisponibilidadeProfessor[] | undefined
+      >(STORAGE_KEYS.indisponibilidades, undefined),
       feriados,
       controle: readStorage(STORAGE_KEYS.controle, {}),
       dispatchConfig: {
@@ -361,6 +367,9 @@ export default function App() {
   const [materias, setMaterias] = useState<MateriaEntry[]>(() =>
     cloneEscolaSalva(escolaInicial).materias
   );
+  const [indisponibilidades, setIndisponibilidades] = useState<
+    IndisponibilidadeProfessor[]
+  >(() => cloneEscolaSalva(escolaInicial).indisponibilidades);
   const [feriados, setFeriados] = useState<FeriadoItem[]>(() =>
     cloneEscolaSalva(escolaInicial).feriados
   );
@@ -386,6 +395,7 @@ export default function App() {
         registros,
         emails: emailEntries,
         materias,
+        indisponibilidades,
         feriados,
         controle,
         dispatchConfig,
@@ -396,6 +406,7 @@ export default function App() {
     registros,
     emailEntries,
     materias,
+    indisponibilidades,
     feriados,
     controle,
     dispatchConfig,
@@ -414,6 +425,12 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.materias, JSON.stringify(materias));
   }, [materias]);
+  useEffect(() => {
+    localStorage.setItem(
+      STORAGE_KEYS.indisponibilidades,
+      JSON.stringify(indisponibilidades)
+    );
+  }, [indisponibilidades]);
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.feriados, JSON.stringify(feriados));
   }, [feriados]);
@@ -975,6 +992,9 @@ export default function App() {
     setRegistros(result.registros);
     setEmailEntries(result.emailEntries);
     setControle(result.controle);
+    setIndisponibilidades((prev) =>
+      renomearProfessorIndisponibilidade(prev, nomeAntigo, nomeNovo)
+    );
     setSelProfessores((prev) =>
       prev?.map((prof) =>
         normalizar(prof) === normalizar(nomeAntigo) ? nomeNovo : prof
@@ -1057,6 +1077,8 @@ export default function App() {
     setRegistros(payload.registros);
     if (payload.emails) setEmailEntries(payload.emails);
     if (payload.materias) setMaterias(payload.materias);
+    if (payload.indisponibilidades)
+      setIndisponibilidades(payload.indisponibilidades);
     if (payload.feriados) setFeriados(payload.feriados);
     if (payload.dispatchConfig) setDispatchConfig(payload.dispatchConfig);
     if (payload.limparControle) setControle({});
@@ -1071,6 +1093,7 @@ export default function App() {
     registros: override ? override.registros : registros,
     emails: override?.emails ?? emailEntries,
     materias: override?.materias ?? materias,
+    indisponibilidades: override?.indisponibilidades ?? indisponibilidades,
     feriados: override?.feriados ?? feriados,
     controle: override?.limparControle ? {} : controle,
     dispatchConfig: override?.dispatchConfig ?? dispatchConfig,
@@ -1088,6 +1111,7 @@ export default function App() {
     setRegistros(copia.registros);
     setEmailEntries(copia.emails);
     setMaterias(copia.materias);
+    setIndisponibilidades(copia.indisponibilidades);
     setFeriados(copia.feriados);
     setControle(copia.controle);
     setDispatchConfig(copia.dispatchConfig);
@@ -2145,6 +2169,9 @@ export default function App() {
             key={escolasState.ativaId}
             config={escolaConfig}
             registros={registros}
+            professores={mergeProfessores(dados.professores, emailEntries)}
+            indisponibilidades={indisponibilidades}
+            onChangeIndisponibilidades={setIndisponibilidades}
             canEdit={isEditUnlocked}
             onRequestUnlock={() => setPasswordModalOpen(true)}
             onApply={(nextRegistros) => {
@@ -2160,6 +2187,7 @@ export default function App() {
             registros={registros}
             emailEntries={emailEntries}
             materias={materias}
+            indisponibilidades={indisponibilidades}
             feriados={feriados}
             controle={controle}
             dispatchConfig={dispatchConfig}

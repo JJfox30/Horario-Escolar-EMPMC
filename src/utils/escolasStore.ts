@@ -6,6 +6,7 @@ import {
   EscolaSalva,
   EscolasState,
   FeriadoItem,
+  IndisponibilidadeProfessor,
   MateriaEntry,
   RegistroAula,
   TipoRegistro,
@@ -16,6 +17,7 @@ import {
   sanitizeEscolaConfig,
 } from './escolaConfig';
 import { sanitizeMaterias } from './materiasCadastro';
+import { sanitizeIndisponibilidades } from './indisponibilidade';
 import {
   DEFAULT_EMAILS,
   DEFAULT_FERIADOS,
@@ -38,9 +40,11 @@ export interface StorageLike {
 
 export type EscolaPacote = Omit<
   EscolaSalva,
-  'id' | 'atualizadoEm' | 'materias'
+  'id' | 'atualizadoEm' | 'materias' | 'indisponibilidades'
 > &
-  Partial<Pick<EscolaSalva, 'id' | 'atualizadoEm' | 'materias'>>;
+  Partial<
+    Pick<EscolaSalva, 'id' | 'atualizadoEm' | 'materias' | 'indisponibilidades'>
+  >;
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -191,6 +195,12 @@ export function sanitizeEscolaSalva(
     registros,
     emails,
     materias: sanitizeMaterias(raw.materias, registros, emails),
+    // Backup antigo (sem o campo) entra sem indisponibilidade; marcações
+    // de dia/horário que não existe na config da escola são descartadas.
+    indisponibilidades: sanitizeIndisponibilidades(
+      raw.indisponibilidades,
+      config
+    ),
     feriados: sanitizeFeriados(raw.feriados),
     controle: sanitizeControle(raw.controle),
     dispatchConfig: sanitizeDispatchConfig(raw.dispatchConfig),
@@ -338,7 +348,7 @@ export function renameEscola(
 
 /**
  * Duplica uma escola com o pacote completo (configuração, grade, e-mails,
- * feriados e config. de envio), já nomeada "Cópia de X" para renomear em
+ * matérias, indisponibilidades, feriados e config. de envio), já nomeada "Cópia de X" para renomear em
  * seguida — ex.: EMPMC 2026 → duplicar → renomear para EMPMC 2027 ou EMTC.
  * A cópia é independente: editar nela não mexe na original. O controle de
  * envios nasce zerado, porque ninguém recebeu o horário da cópia ainda.
@@ -353,6 +363,7 @@ export function duplicateEscola(source: EscolaSalva): EscolaSalva {
     registros: copia.registros,
     emails: copia.emails,
     materias: copia.materias,
+    indisponibilidades: copia.indisponibilidades,
     feriados: copia.feriados,
     controle: {},
     dispatchConfig: copia.dispatchConfig,
@@ -389,6 +400,7 @@ export interface BackupEscolaPayload {
   // Campos do backup antigo, para compatibilidade com versões anteriores.
   escolaConfig: EscolaConfig;
   materias: MateriaEntry[];
+  indisponibilidades: IndisponibilidadeProfessor[];
   registros: RegistroAula[];
   emails: EmailEntry[];
   feriados: FeriadoItem[];
@@ -404,6 +416,7 @@ export function buildBackupPayload(escola: EscolaSalva): BackupEscolaPayload {
     escola: copia,
     escolaConfig: copia.config,
     materias: copia.materias,
+    indisponibilidades: copia.indisponibilidades,
     registros: copia.registros,
     emails: copia.emails,
     feriados: copia.feriados,
@@ -425,7 +438,18 @@ export function parseBackupEscolas(payload: unknown): EscolaSalva[] {
     );
   }
   if (raw.escola && typeof raw.escola === 'object') {
-    return [sanitizeEscolaSalva(raw.escola, { forceNewId: true })];
+    const escolaRaw = asRecord(raw.escola);
+    // Backup com o campo só no nível de cima também é preservado.
+    return [
+      sanitizeEscolaSalva(
+        {
+          ...escolaRaw,
+          indisponibilidades:
+            escolaRaw.indisponibilidades ?? raw.indisponibilidades,
+        },
+        { forceNewId: true }
+      ),
+    ];
   }
   if (!Array.isArray(raw.registros)) {
     throw new Error('Arquivo sem a lista de aulas (registros).');
