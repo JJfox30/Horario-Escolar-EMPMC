@@ -82,7 +82,8 @@ import {
 } from './utils/cargaAlvo';
 import { renameMateria } from './utils/materiasCadastro';
 import { mergeCalendarioEscolar2027 } from './utils/calendarioEscolar2027';
-import { exportScheduleToPDF } from './utils/pdfExporter';
+import { exportGradeToPDF, exportScheduleToPDF } from './utils/pdfExporter';
+import { professoresPdfGrade } from './utils/pdfGrade';
 import {
   consumeAuthReturnTab,
   getAccessToken,
@@ -97,6 +98,10 @@ import { CellEditModal } from './components/CellEditModal';
 import { ProfessorsView } from './components/ProfessorsView';
 import { SimuladorFaltaPanel } from './components/SimuladorFaltaPanel';
 import { GradeProfessorPanel } from './components/GradeProfessorPanel';
+import {
+  ExportarPdfModal,
+  OpcaoExportarPdf,
+} from './components/ExportarPdfModal';
 import { MateriasView } from './components/MateriasView';
 import { GeradorView } from './components/GeradorView';
 import { HolidaysView } from './components/HolidaysView';
@@ -198,6 +203,7 @@ export default function App() {
     return 'grade';
   });
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
+  const [exportarPdfOpen, setExportarPdfOpen] = useState(false);
   const [sheetsModalTab, setSheetsModalTab] = useState<GoogleSheetsModalTab>('export');
   const [legendExpanded, setLegendExpanded] = useState(false);
   const pwa = usePWAInstall();
@@ -1104,14 +1110,30 @@ export default function App() {
     return items;
   }, [selDias, selHorarios, selTurmas, selProfessores, selSalas, onlyConflicts, showEspeciais]);
 
-  const handleExportPDF = () => {
-    exportScheduleToPDF({
-      registros: filteredResult.filtrado,
-      turmasVisiveis: filteredResult.turmasVisiveis,
-      diasUsados: filteredResult.diasUsados,
-      horariosUsados: filteredResult.horariosUsados,
+  // PDF da grade: filtrada da tela (exportação original), por turma
+  // (todas ou uma) ou por professor (todos ou um) — uma página A4 por
+  // turma/professor, sempre clara para impressão.
+  const handleExportPDF = (opcao: OpcaoExportarPdf) => {
+    setExportarPdfOpen(false);
+    if (opcao.tipo === 'filtrada') {
+      exportScheduleToPDF({
+        registros: filteredResult.filtrado,
+        turmasVisiveis: filteredResult.turmasVisiveis,
+        diasUsados: filteredResult.diasUsados,
+        horariosUsados: filteredResult.horariosUsados,
+        coresProf: dados.cores,
+        activeFilterSummary,
+      });
+      return;
+    }
+    exportGradeToPDF({
+      registros,
+      config: escolaConfig,
+      materias,
+      modo: opcao.tipo,
+      selecao: opcao.selecao,
+      professores: mergeProfessores(dados.professores, emailEntries),
       coresProf: dados.cores,
-      activeFilterSummary,
     });
   };
 
@@ -1869,8 +1891,9 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={handleExportPDF}
-                    disabled={filteredResult.filtrado.length === 0}
+                    onClick={() => setExportarPdfOpen(true)}
+                    disabled={registros.length === 0}
+                    title="Exportar PDF: por turma, por professor ou grade filtrada da tela"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileDown className="w-3.5 h-3.5" />
@@ -2400,6 +2423,20 @@ export default function App() {
         onRequestSignIn={handleSignIn}
         onSave={handleSaveCell}
         onClose={() => setEditingCell(null)}
+      />
+
+      <ExportarPdfModal
+        open={exportarPdfOpen}
+        turmas={dados.turmas}
+        professores={professoresPdfGrade({
+          registros,
+          config: escolaConfig,
+          modo: 'professor',
+          professores: mergeProfessores(dados.professores, emailEntries),
+        })}
+        registrosFiltrados={filteredResult.filtrado.length}
+        onClose={() => setExportarPdfOpen(false)}
+        onExportar={handleExportPDF}
       />
 
       <PasswordModal
