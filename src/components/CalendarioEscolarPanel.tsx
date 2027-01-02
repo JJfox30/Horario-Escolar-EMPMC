@@ -51,7 +51,7 @@ interface CalendarioEscolarPanelProps {
   canEdit: boolean;
   onRequestUnlock: () => void;
   onUpdateCompromissos: (compromissos: CompromissoItem[]) => void;
-  onImprimirCalendario: (meses: MesReferencia[]) => void;
+  onImprimirCalendario: (meses: MesReferencia[], ocultarDomingo: boolean) => void;
 }
 
 const CORES_COMPROMISSO: Record<TipoCompromisso, string> = {
@@ -205,6 +205,29 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
   const [filtroTipo, setFiltroTipo] = useState('');
   const [filtroTurma, setFiltroTurma] = useState('');
   const [mesesImpressao, setMesesImpressao] = useState(1);
+  // Preferência de impressão guardada neste aparelho (não entra no
+  // backup da escola): ocultar a coluna de domingo na folha impressa.
+  const [ocultarDomingo, setOcultarDomingo] = useState<boolean>(() => {
+    try {
+      return (
+        localStorage.getItem('horario_escolar_ocultar_domingo_impressao_v1') ===
+        '1'
+      );
+    } catch {
+      return false;
+    }
+  });
+  const alternarOcultarDomingo = (valor: boolean) => {
+    setOcultarDomingo(valor);
+    try {
+      localStorage.setItem(
+        'horario_escolar_ocultar_domingo_impressao_v1',
+        valor ? '1' : '0'
+      );
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const mes = useMemo(
     () => montarMesCalendario(mesRef.ano, mesRef.mes, feriados, compromissos, hoje),
@@ -619,7 +642,19 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
             Hoje
           </button>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap cursor-pointer select-none"
+            title="Na folha impressa, mostra só segunda a sábado, com colunas mais largas. A tela do calendário continua igual."
+          >
+            <input
+              type="checkbox"
+              checked={ocultarDomingo}
+              onChange={(e) => alternarOcultarDomingo(e.target.checked)}
+              className="w-4 h-4 accent-blue-600 cursor-pointer"
+            />
+            Ocultar domingo
+          </label>
           <label
             htmlFor="calendario-meses-impressao"
             className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
@@ -642,7 +677,8 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
             type="button"
             onClick={() =>
               onImprimirCalendario(
-                mesesParaImprimir(mesRef.ano, mesRef.mes, mesesImpressao)
+                mesesParaImprimir(mesRef.ano, mesRef.mes, mesesImpressao),
+                ocultarDomingo
               )
             }
             className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-blue-600 rounded-md hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer"

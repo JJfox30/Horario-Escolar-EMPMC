@@ -44,7 +44,7 @@ interface HolidaysViewProps {
   onRemoveFeriado: (id: string) => void;
   onRestoreDefaults: () => void;
   onUpdateCompromissos: (compromissos: CompromissoItem[]) => void;
-  onImprimirCalendario: (meses: MesReferencia[]) => void;
+  onImprimirCalendario: (meses: MesReferencia[], ocultarDomingo: boolean) => void;
 }
 
 export const HolidaysView: React.FC<HolidaysViewProps> = ({

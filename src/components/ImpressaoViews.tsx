@@ -22,7 +22,10 @@ import {
   alturaSemanaCalendarioPct,
   CREDITO_IMPRESSAO,
   dimensoesGradeImpressa,
+  itensDomingosOcultos,
   MesReferencia,
+  notaDomingosOcultos,
+  semanasParaImpressao,
 } from '../utils/impressao';
 
 /**
@@ -376,7 +379,23 @@ interface ImpressaoCalendarioProps {
   meses: MesReferencia[];
   feriados: FeriadoItem[];
   compromissos: CompromissoItem[];
+  /**
+   * true = folha só de segunda a sábado (6 colunas mais largas), com nota
+   * discreta se houver compromisso/data em domingo do mês. A tela do
+   * calendário continua mostrando o domingo.
+   */
+  ocultarDomingo?: boolean;
 }
+
+const DIAS_SEMANA_IMPRESSAO = [
+  'Domingo',
+  'Segunda',
+  'Terça',
+  'Quarta',
+  'Quinta',
+  'Sexta',
+  'Sábado',
+];
 
 export const ImpressaoCalendario: React.FC<ImpressaoCalendarioProps> = ({
   nomeEscola,
@@ -384,11 +403,19 @@ export const ImpressaoCalendario: React.FC<ImpressaoCalendarioProps> = ({
   meses,
   feriados,
   compromissos,
+  ocultarDomingo = false,
 }) => (
   <>
     {meses.map(({ ano, mes }, indice) => {
       const calendario = montarMesCalendario(ano, mes, feriados, compromissos);
-      const alturaSemanaPct = alturaSemanaCalendarioPct(calendario.semanas.length);
+      const semanas = semanasParaImpressao(calendario.semanas, ocultarDomingo);
+      const alturaSemanaPct = alturaSemanaCalendarioPct(semanas.length);
+      const diasSemana = ocultarDomingo
+        ? DIAS_SEMANA_IMPRESSAO.slice(1)
+        : DIAS_SEMANA_IMPRESSAO;
+      const notaDomingos = ocultarDomingo
+        ? notaDomingosOcultos(itensDomingosOcultos(calendario.semanas))
+        : null;
       return (
         <section
           key={`${ano}-${mes}`}
@@ -398,20 +425,24 @@ export const ImpressaoCalendario: React.FC<ImpressaoCalendarioProps> = ({
           <MarcaDagua />
           <CabecalhoFolha
             titulo={`Calendário escolar — ${calendario.titulo}`}
-            subtitulo={nomeEscola}
+            subtitulo={
+              ocultarDomingo
+                ? `${nomeEscola} · segunda a sábado (domingos ocultos)`
+                : nomeEscola
+            }
             dataImpressao={dataImpressao}
           />
           <table className="print-table print-cal-table">
             <thead>
               <tr style={{ height: '6%' }}>
-                {['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'].map(
-                  (diaSemana, i) => (
+                {diasSemana.map(
+                  (diaSemana) => (
                     <th
                       key={diaSemana}
                       className="print-cal-weekday"
                       style={{
                         background:
-                          i === 0 || i === 6
+                          diaSemana === 'Domingo' || diaSemana === 'Sábado'
                             ? 'linear-gradient(120deg, #334155, #475569)'
                             : `linear-gradient(120deg, ${NAVY}, #10497f)`,
                         color: '#ffffff',
@@ -430,13 +461,13 @@ export const ImpressaoCalendario: React.FC<ImpressaoCalendarioProps> = ({
               </tr>
             </thead>
             <tbody>
-              {calendario.semanas.map((semana, i) => (
+              {semanas.map((semana, i) => (
                 <tr key={i} style={{ height: `${alturaSemanaPct}%` }}>
                   {semana.map((celula) => {
                     const { visiveis, restantes } = etiquetasDoDia(
                       celula.feriados,
                       celula.compromissos,
-                      4
+                      ocultarDomingo ? 5 : 4
                     );
                     const fimDeSemana = [0, 6].includes(celula.data.getDay());
                     // A célula inteira ganha o tom do primeiro item do dia
@@ -553,6 +584,17 @@ export const ImpressaoCalendario: React.FC<ImpressaoCalendarioProps> = ({
               ))}
             </tbody>
           </table>
+          {notaDomingos && (
+            <div
+              style={{
+                color: '#475569',
+                fontWeight: 600,
+                fontStyle: 'italic',
+              }}
+            >
+              {notaDomingos}
+            </div>
+          )}
           {/* Legenda completa das cores, legível também em preto e branco
               pelo nome ao lado de cada amostra. */}
           <div className="print-legend">
