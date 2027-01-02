@@ -88,6 +88,7 @@ import { ScheduleGrid } from './components/ScheduleGrid';
 import { CellEditModal } from './components/CellEditModal';
 import { ProfessorsView } from './components/ProfessorsView';
 import { MateriasView } from './components/MateriasView';
+import { GeradorView } from './components/GeradorView';
 import { HolidaysView } from './components/HolidaysView';
 import { WorkspaceDispatchView } from './components/WorkspaceDispatchView';
 import { ConfirmModal } from './components/ConfirmModal';
@@ -102,7 +103,7 @@ import {
   ScheduleConflict,
 } from './components/ConflictAuditPanel';
 
-type TabKey = 'grade' | 'professores' | 'materias' | 'feriados' | 'workspace' | 'escola';
+type TabKey = 'grade' | 'gerador' | 'professores' | 'materias' | 'feriados' | 'workspace' | 'escola';
 
 const STORAGE_KEYS = {
   registros: 'empmc_2026_registros_v1',
@@ -151,6 +152,7 @@ export default function App() {
       const urlTab = new URLSearchParams(window.location.search).get('tab');
       if (
         urlTab === 'grade' ||
+        urlTab === 'gerador' ||
         urlTab === 'professores' ||
         urlTab === 'materias' ||
         urlTab === 'feriados' ||
@@ -1127,6 +1129,7 @@ export default function App() {
             {(
               [
                 { key: 'grade', label: 'Grade Horária' },
+                { key: 'gerador', label: 'Gerador' },
                 { key: 'professores', label: 'Professores' },
                 { key: 'materias', label: 'Matérias' },
                 { key: 'feriados', label: 'Calendário' },
@@ -1940,6 +1943,19 @@ export default function App() {
               }
               if (nextEmails) setEmailEntries(nextEmails);
               if (nextFeriados) setFeriados(nextFeriados);
+            }}
+          />
+        )}
+        {activeTab === 'gerador' && (
+          <GeradorView
+            key={escolasState.ativaId}
+            config={escolaConfig}
+            registros={registros}
+            canEdit={isEditUnlocked}
+            onRequestUnlock={() => setPasswordModalOpen(true)}
+            onApply={(nextRegistros) => {
+              setRegistros(nextRegistros);
+              limparFiltros();
             }}
           />
         )}
