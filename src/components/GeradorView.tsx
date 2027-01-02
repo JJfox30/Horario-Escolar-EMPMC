@@ -594,6 +594,7 @@ export const GeradorView: React.FC<GeradorViewProps> = ({
                     ]
                   : []),
                 `Registros: ${registros.length} atuais → ${resultado.registros.length} na grade gerada.`,
+                'A versão atual da grade é guardada no histórico (aba Escola) antes de aplicar, para desfazer depois.',
               ]
             : []
         }
