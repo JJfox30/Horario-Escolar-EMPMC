@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CargaAlvoEntry,
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
@@ -25,6 +26,7 @@ import {
   EscolaConfig,
   EscolaSalva,
   FeriadoItem,
+  IndisponibilidadeProfessor,
   RegistroAula,
 } from '../types/schedule';
 import {
@@ -47,15 +49,21 @@ import {
   parseBackupEscolas,
 } from '../utils/escolasStore';
 import { ConfirmModal } from './ConfirmModal';
+import { HistoricoPanel } from './HistoricoPanel';
+import { MotivoSnapshot, SnapshotEscola } from '../utils/backupHistorico';
 
 export interface EscolaApplyPayload {
   config: EscolaConfig;
   registros: RegistroAula[];
   emails?: EmailEntry[];
   materias?: MateriaEntry[];
+  indisponibilidades?: IndisponibilidadeProfessor[];
+  cargaAlvo?: CargaAlvoEntry[];
   feriados?: FeriadoItem[];
   dispatchConfig?: DispatchConfig;
   limparControle?: boolean;
+  /** Ação em lote: o App guarda a versão atual no histórico antes. */
+  motivoSnapshot?: MotivoSnapshot;
 }
 
 interface SchoolSettingsViewProps {
@@ -63,6 +71,8 @@ interface SchoolSettingsViewProps {
   registros: RegistroAula[];
   emailEntries: EmailEntry[];
   materias: MateriaEntry[];
+  indisponibilidades: IndisponibilidadeProfessor[];
+  cargaAlvo: CargaAlvoEntry[];
   feriados: FeriadoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;
@@ -82,6 +92,13 @@ interface SchoolSettingsViewProps {
   onRegisterDraftFlush: (
     flush: (() => { ok: boolean; payload?: EscolaApplyPayload }) | null
   ) => void;
+  historicoSnapshots: SnapshotEscola[];
+  desfazerSnapshot: SnapshotEscola | null;
+  historicoAviso: string | null;
+  onManualSnapshot: () => void;
+  onRestoreSnapshot: (snapshotId: string) => void;
+  onUndoHistorico: () => void;
+  onDeleteSnapshot: (snapshotId: string) => void;
 }
 
 const DIAS_SEMANA = [
@@ -117,6 +134,8 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
   registros,
   emailEntries,
   materias,
+  indisponibilidades,
+  cargaAlvo,
   feriados,
   controle,
   dispatchConfig,
@@ -134,6 +153,13 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
   autoRenameEscolaId,
   onAutoRenameConsumed,
   onRegisterDraftFlush,
+  historicoSnapshots,
+  desfazerSnapshot,
+  historicoAviso,
+  onManualSnapshot,
+  onRestoreSnapshot,
+  onUndoHistorico,
+  onDeleteSnapshot,
 }) => {
   const [draft, setDraft] = useState<EscolaConfig>(() => cloneEscolaConfig(config));
   const [message, setMessage] = useState<{ type: 'ok' | 'erro'; text: string } | null>(null);
@@ -574,6 +600,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         config: payload.config,
         registros: importados,
         limparControle: true,
+        motivoSnapshot: 'importar-horario',
       })
     );
     if (flush.ok) {
@@ -581,6 +608,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         config: flush.payload?.config || config,
         registros: importados,
         limparControle: true,
+        motivoSnapshot: 'importar-horario',
       });
     }
     setImportPreview(null);
@@ -600,6 +628,8 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         registros,
         emails: emailEntries,
         materias,
+        indisponibilidades,
+        cargaAlvo,
         feriados,
         controle,
         dispatchConfig,
@@ -612,6 +642,8 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       registros,
       emails: emailEntries,
       materias,
+      indisponibilidades,
+      cargaAlvo,
       feriados,
       controle,
       dispatchConfig,
@@ -1486,10 +1518,24 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         </p>
       </section>
 
+      <HistoricoPanel
+        snapshots={historicoSnapshots}
+        escolas={escolas}
+        ativaId={ativaId}
+        desfazerSnapshot={desfazerSnapshot}
+        aviso={historicoAviso}
+        canEdit={canEdit}
+        onRequestUnlock={onRequestUnlock}
+        onManualSnapshot={onManualSnapshot}
+        onRestoreSnapshot={onRestoreSnapshot}
+        onUndo={onUndoHistorico}
+        onDeleteSnapshot={onDeleteSnapshot}
+      />
+
       <ConfirmModal
         open={Boolean(pendingSave)}
         title="Remover itens com aulas?"
-        description="Salvar estas configurações apaga as aulas dos itens removidos. Confira o impacto antes de continuar."
+        description="Salvar estas configurações apaga as aulas dos itens removidos. A versão atual é guardada no histórico antes, para desfazer depois. Confira o impacto antes de continuar."
         details={pendingSave?.details || []}
         confirmLabel="Salvar e remover aulas"
         variant="danger"
@@ -1499,6 +1545,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
           const payload: EscolaApplyPayload = {
             config: pendingSave.config,
             registros: pendingSave.registros,
+            motivoSnapshot: 'salvar-configuracoes',
           };
           const afterApply = pendingSave.afterApply;
           onApply(payload);
@@ -1516,7 +1563,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       <ConfirmModal
         open={Boolean(pendingImport)}
         title="Importar backup como escola nova?"
-        description="O backup entrará na lista de escolas salvas e será ativado. Nenhuma escola existente será sobrescrita."
+        description="O backup entrará na lista de escolas salvas e será ativado. Nenhuma escola existente será sobrescrita, e a versão atual da escola ativa é guardada no histórico antes."
         details={
           pendingImport
             ? pendingImport.flatMap((nova) => [
@@ -1589,6 +1636,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
                 pendingDelete.id === ativaId
                   ? 'É a escola ativa; outra será ativada em seguida.'
                   : 'Não é a escola ativa.',
+                'Uma versão dela fica guardada no histórico (aba Escola) e pode ser restaurada depois.',
               ]
             : []
         }

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   CheckCircle2,
@@ -56,6 +56,17 @@ interface ProfessorsViewProps {
     emailNovo: string
   ) => { aulasAtualizadas: number; merged: boolean };
   onFilterProfessorInGrid: (prof: string) => void;
+  /** Busca vinda da auditoria de cadastros (nonce força reaplicar). */
+  buscaExterna?: { texto: string; nonce: number } | null;
+  /**
+   * "Cadastrar professor" vindo da auditoria: abre o formulário
+   * pré-preenchido, sem salvar nada — quem confirma é o usuário.
+   */
+  novoProfessorExterno?: {
+    nome: string;
+    sigla?: string;
+    nonce: number;
+  } | null;
 }
 
 export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
@@ -72,6 +83,8 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
   onUpdateEmailEntries,
   onRenameProfessor,
   onFilterProfessorInGrid,
+  buscaExterna,
+  novoProfessorExterno,
 }) => {
   const [search, setSearch] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -94,6 +107,43 @@ export const ProfessorsView: React.FC<ProfessorsViewProps> = ({
     email: string;
   } | null>(null);
   const limiteAulas = dispatchConfig.limiteAulasSemanais ?? 15;
+
+  // Navegação da auditoria de cadastros: busca e formulário de cadastro
+  // pré-preenchido (nada é salvo sem o usuário confirmar).
+  const buscaExternaAplicada = useRef(0);
+  useEffect(() => {
+    if (!buscaExterna || buscaExterna.nonce === buscaExternaAplicada.current) {
+      return;
+    }
+    buscaExternaAplicada.current = buscaExterna.nonce;
+    setSearch(buscaExterna.texto);
+  }, [buscaExterna]);
+
+  const novoProfessorAplicado = useRef(0);
+  useEffect(() => {
+    if (
+      !novoProfessorExterno ||
+      novoProfessorExterno.nonce === novoProfessorAplicado.current
+    ) {
+      return;
+    }
+    novoProfessorAplicado.current = novoProfessorExterno.nonce;
+    setSearch('');
+    setBulkOpen(false);
+    setAddOpen(true);
+    setNewProfNome(novoProfessorExterno.nome);
+    setNewProfEmail('');
+    setNewProfMateria(
+      novoProfessorExterno.sigla &&
+        materias.some(
+          (m) => normalizar(m.sigla) === normalizar(novoProfessorExterno.sigla!)
+        )
+        ? novoProfessorExterno.sigla
+        : ''
+    );
+    if (!canEdit) onRequestUnlock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [novoProfessorExterno]);
 
   const emailMap = useMemo(() => {
     const map: Record<string, string> = {};

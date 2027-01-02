@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CargaAlvoEntry,
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
@@ -32,6 +33,7 @@ import {
   EscolaSalva,
   EscolasState,
   FeriadoItem,
+  IndisponibilidadeProfessor,
   RegistroAula,
 } from './types/schedule';
 import {
@@ -73,9 +75,15 @@ import {
   saveEscolasState,
 } from './utils/escolasStore';
 import { mergeProfessores, renameProfessor } from './utils/professoresCadastro';
+import { renomearProfessorIndisponibilidade } from './utils/indisponibilidade';
+import {
+  renomearMateriaCargaAlvo,
+  renomearProfessorCargaAlvo,
+} from './utils/cargaAlvo';
 import { renameMateria } from './utils/materiasCadastro';
 import { mergeCalendarioEscolar2027 } from './utils/calendarioEscolar2027';
-import { exportScheduleToPDF } from './utils/pdfExporter';
+import { exportGradeToPDF, exportScheduleToPDF } from './utils/pdfExporter';
+import { professoresPdfGrade } from './utils/pdfGrade';
 import {
   consumeAuthReturnTab,
   getAccessToken,
@@ -89,9 +97,27 @@ import { ScheduleGrid } from './components/ScheduleGrid';
 import { CellEditModal } from './components/CellEditModal';
 import { ProfessorsView } from './components/ProfessorsView';
 import { SimuladorFaltaPanel } from './components/SimuladorFaltaPanel';
+import { GradeProfessorPanel } from './components/GradeProfessorPanel';
+import {
+  ExportarPdfModal,
+  OpcaoExportarPdf,
+} from './components/ExportarPdfModal';
 import { MateriasView } from './components/MateriasView';
+import { AuditoriaCadastrosPanel } from './components/AuditoriaCadastrosPanel';
+import {
+  AcaoAuditoria,
+  auditarCadastros,
+} from './utils/auditoriaCadastros';
 import { GeradorView } from './components/GeradorView';
 import { HolidaysView } from './components/HolidaysView';
+import { ModoQuadroView } from './components/ModoQuadroView';
+import { CompartilharLinkPanel } from './components/CompartilharLinkPanel';
+import { LinkSomenteLeituraView } from './components/LinkSomenteLeituraView';
+import {
+  decodificarSnapshotLeitura,
+  extrairValorLeitura,
+  SnapshotLeitura,
+} from './utils/linkSomenteLeitura';
 import { WorkspaceDispatchView } from './components/WorkspaceDispatchView';
 import { ConfirmModal } from './components/ConfirmModal';
 import { PasswordModal } from './components/PasswordModal';
@@ -106,6 +132,16 @@ import {
   ScheduleConflict,
 } from './components/ConflictAuditPanel';
 import {
+  addSnapshot,
+  deveCriarSnapshotPeriodico,
+  loadHistorico,
+  MotivoSnapshot,
+  planejarRestauracao,
+  proximoDesfazer,
+  saveHistorico,
+  SnapshotEscola,
+} from './utils/backupHistorico';
+import {
   analisarTroca,
   CelulaRef,
   chaveCelula,
@@ -114,12 +150,14 @@ import {
   mesmaCelula,
 } from './utils/trocaAulas';
 
-type TabKey = 'grade' | 'gerador' | 'professores' | 'materias' | 'feriados' | 'workspace' | 'escola';
+type TabKey = 'grade' | 'quadro' | 'gerador' | 'professores' | 'materias' | 'auditoria' | 'feriados' | 'workspace' | 'escola';
 
 const STORAGE_KEYS = {
   registros: 'empmc_2026_registros_v1',
   emails: 'empmc_2026_emails_v1',
   materias: 'horario_escolar_materias_v1',
+  indisponibilidades: 'horario_escolar_indisponibilidades_v1',
+  cargaAlvo: 'horario_escolar_carga_alvo_v1',
   feriados: 'empmc_2026_feriados_v1',
   migCalendario2027: 'horario_escolar_mig_calendario_2027_v1',
   controle: 'empmc_2026_controle_v1',
@@ -153,7 +191,78 @@ function lightenHex(hex: string, ratio = 0.5): string {
   return `rgb(${lr}, ${lg}, ${lb})`;
 }
 
+/**
+ * Link somente leitura (#leitura=...): abre direto na página de leitura,
+ * sem carregar escolas salvas, cadastros, autenticação ou edição — só o
+ * retrato que veio no link. Hash malformado mostra erro tratado, sem
+ * quebrar o app. Sem hash de leitura, o sistema abre normalmente.
+ */
 export default function App() {
+  const [valorLeitura, setValorLeitura] = useState<string | null>(() =>
+    typeof window === 'undefined'
+      ? null
+      : extrairValorLeitura(window.location.hash)
+  );
+  const [snapshotLeitura, setSnapshotLeitura] =
+    useState<SnapshotLeitura | null>(null);
+  const [erroLeitura, setErroLeitura] = useState<string | null>(null);
+  const [isDarkLeitura, setIsDarkLeitura] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.theme);
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const onHashChange = () =>
+      setValorLeitura(extrairValorLeitura(window.location.hash));
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (valorLeitura === null) return;
+    let ativo = true;
+    setSnapshotLeitura(null);
+    setErroLeitura(null);
+    decodificarSnapshotLeitura(valorLeitura).then((resultado) => {
+      if (!ativo) return;
+      if (resultado.ok) setSnapshotLeitura(resultado.snapshot);
+      else setErroLeitura(resultado.erro);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [valorLeitura]);
+
+  useEffect(() => {
+    if (valorLeitura === null) return;
+    document.documentElement.classList.toggle('dark', isDarkLeitura);
+    document.title = snapshotLeitura
+      ? snapshotLeitura.tipo === 'turma'
+        ? `Turma ${snapshotLeitura.alvo} — somente leitura`
+        : `${snapshotLeitura.alvo} — somente leitura`
+      : 'Grade somente leitura';
+  }, [valorLeitura, isDarkLeitura, snapshotLeitura]);
+
+  if (valorLeitura !== null) {
+    return (
+      <LinkSomenteLeituraView
+        snapshot={snapshotLeitura}
+        erro={erroLeitura}
+        isDark={isDarkLeitura}
+        onToggleTema={() => setIsDarkLeitura((prev) => !prev)}
+      />
+    );
+  }
+  return <AppPrincipal />;
+}
+
+function AppPrincipal() {
   const [activeTab, setActiveTab] = useState<TabKey>(() => {
     const returnTab = consumeAuthReturnTab();
     if (returnTab === 'workspace' || returnTab === 'professores' || returnTab === 'materias' || returnTab === 'feriados') {
@@ -163,9 +272,11 @@ export default function App() {
       const urlTab = new URLSearchParams(window.location.search).get('tab');
       if (
         urlTab === 'grade' ||
+        urlTab === 'quadro' ||
         urlTab === 'gerador' ||
         urlTab === 'professores' ||
         urlTab === 'materias' ||
+        urlTab === 'auditoria' ||
         urlTab === 'feriados' ||
         urlTab === 'workspace' ||
         urlTab === 'escola'
@@ -178,6 +289,7 @@ export default function App() {
     return 'grade';
   });
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
+  const [exportarPdfOpen, setExportarPdfOpen] = useState(false);
   const [sheetsModalTab, setSheetsModalTab] = useState<GoogleSheetsModalTab>('export');
   const [legendExpanded, setLegendExpanded] = useState(false);
   const pwa = usePWAInstall();
@@ -322,6 +434,13 @@ export default function App() {
         STORAGE_KEYS.materias,
         undefined
       ),
+      indisponibilidades: readStorage<
+        IndisponibilidadeProfessor[] | undefined
+      >(STORAGE_KEYS.indisponibilidades, undefined),
+      cargaAlvo: readStorage<CargaAlvoEntry[] | undefined>(
+        STORAGE_KEYS.cargaAlvo,
+        undefined
+      ),
       feriados,
       controle: readStorage(STORAGE_KEYS.controle, {}),
       dispatchConfig: {
@@ -351,6 +470,17 @@ export default function App() {
   });
   const escolaInicial = getEscolaAtiva(escolasState);
 
+  // Histórico de versões (backup automático local). O ref espelha o
+  // estado para vários snapshots no mesmo clique se acumularem sem
+  // depender de estado ainda não propagado.
+  const [historico, setHistorico] = useState<SnapshotEscola[]>(() =>
+    loadHistorico(localStorage)
+  );
+  const historicoRef = useRef(historico);
+  const [historicoAviso, setHistoricoAviso] = useState<string | null>(null);
+  const escolasIniciaisRef = useRef(escolasState);
+  const periodicoFeitoRef = useRef(false);
+
   const [registros, setRegistros] = useState<RegistroAula[]>(() =>
     cloneEscolaSalva(escolaInicial).registros
   );
@@ -359,6 +489,12 @@ export default function App() {
   );
   const [materias, setMaterias] = useState<MateriaEntry[]>(() =>
     cloneEscolaSalva(escolaInicial).materias
+  );
+  const [indisponibilidades, setIndisponibilidades] = useState<
+    IndisponibilidadeProfessor[]
+  >(() => cloneEscolaSalva(escolaInicial).indisponibilidades);
+  const [cargaAlvo, setCargaAlvo] = useState<CargaAlvoEntry[]>(
+    () => cloneEscolaSalva(escolaInicial).cargaAlvo
   );
   const [feriados, setFeriados] = useState<FeriadoItem[]>(() =>
     cloneEscolaSalva(escolaInicial).feriados
@@ -385,6 +521,8 @@ export default function App() {
         registros,
         emails: emailEntries,
         materias,
+        indisponibilidades,
+        cargaAlvo,
         feriados,
         controle,
         dispatchConfig,
@@ -395,6 +533,8 @@ export default function App() {
     registros,
     emailEntries,
     materias,
+    indisponibilidades,
+    cargaAlvo,
     feriados,
     controle,
     dispatchConfig,
@@ -413,6 +553,15 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.materias, JSON.stringify(materias));
   }, [materias]);
+  useEffect(() => {
+    localStorage.setItem(
+      STORAGE_KEYS.indisponibilidades,
+      JSON.stringify(indisponibilidades)
+    );
+  }, [indisponibilidades]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.cargaAlvo, JSON.stringify(cargaAlvo));
+  }, [cargaAlvo]);
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.feriados, JSON.stringify(feriados));
   }, [feriados]);
@@ -558,6 +707,38 @@ export default function App() {
     () => detectScheduleConflicts(registros),
     [registros]
   );
+
+  // Auditoria de cadastros da escola ativa (somente leitura). Sem
+  // cadastro de salas nesta escola, salas não são conferidas.
+  const auditoriaCadastros = useMemo(
+    () =>
+      auditarCadastros({
+        config: escolaConfig,
+        registros,
+        emailEntries,
+        materias,
+        cargaAlvo,
+      }),
+    [escolaConfig, registros, emailEntries, materias, cargaAlvo]
+  );
+  const [buscaProfessorExterna, setBuscaProfessorExterna] = useState<{
+    texto: string;
+    nonce: number;
+  } | null>(null);
+  const [novoProfessorExterno, setNovoProfessorExterno] = useState<{
+    nome: string;
+    sigla?: string;
+    nonce: number;
+  } | null>(null);
+  const [buscaMateriaExterna, setBuscaMateriaExterna] = useState<{
+    texto: string;
+    nonce: number;
+  } | null>(null);
+  const [novaMateriaExterna, setNovaMateriaExterna] = useState<{
+    sigla: string;
+    nome?: string;
+    nonce: number;
+  } | null>(null);
 
   const conflictMap = useMemo(() => {
     const map = new Map<string, ScheduleConflict[]>();
@@ -916,6 +1097,72 @@ export default function App() {
     setSearchQuery('');
   };
 
+  // Navegação de um item da auditoria até o lugar da correção. Só
+  // navega/pré-preenche: nenhuma correção é feita em silêncio.
+  const handleAcaoAuditoria = (acao: AcaoAuditoria) => {
+    const nonce = Date.now();
+    if (acao.aba === 'grade') {
+      limparFiltros();
+      if (acao.registro) {
+        setSelDias([acao.registro.dia]);
+        setSelHorarios([acao.registro.horario]);
+        setActiveTab('grade');
+        setEditingCell({
+          dia: acao.registro.dia,
+          horario: acao.registro.horario,
+          turma: acao.registro.turma,
+          registro: acao.registro,
+        });
+      } else if (acao.professores?.length) {
+        setSelProfessores(acao.professores);
+        setActiveTab('grade');
+      } else if (acao.turma) {
+        const turmaGrade =
+          dados.turmas.find(
+            (t) => normalizar(t) === normalizar(acao.turma!)
+          ) || acao.turma;
+        setSelTurmas([turmaGrade]);
+        setActiveTab('grade');
+      } else {
+        setActiveTab('grade');
+      }
+      return;
+    }
+    if (acao.aba === 'professores') {
+      if (acao.cadastrarProfessor !== undefined) {
+        setNovoProfessorExterno({
+          nome: acao.cadastrarProfessor,
+          sigla: acao.sigla,
+          nonce,
+        });
+      } else if (acao.buscaProfessor) {
+        setBuscaProfessorExterna({ texto: acao.buscaProfessor, nonce });
+      }
+      setActiveTab('professores');
+      return;
+    }
+    if (acao.aba === 'materias') {
+      if (acao.cadastrarMateriaSigla) {
+        setNovaMateriaExterna({
+          sigla: acao.cadastrarMateriaSigla,
+          nome: acao.cadastrarMateriaNome,
+          nonce,
+        });
+      } else if (acao.buscaMateria) {
+        setBuscaMateriaExterna({ texto: acao.buscaMateria, nonce });
+      }
+      setActiveTab('materias');
+      return;
+    }
+    // Gerador: leva à carga-alvo.
+    setActiveTab('gerador');
+    setTimeout(() => {
+      document
+        .getElementById('carga-alvo-panel')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   const handleToggleHoje = () => {
     if (!todayStatus.diaName) return;
     if (isFilteringToday) {
@@ -974,6 +1221,12 @@ export default function App() {
     setRegistros(result.registros);
     setEmailEntries(result.emailEntries);
     setControle(result.controle);
+    setIndisponibilidades((prev) =>
+      renomearProfessorIndisponibilidade(prev, nomeAntigo, nomeNovo)
+    );
+    setCargaAlvo((prev) =>
+      renomearProfessorCargaAlvo(prev, nomeAntigo, nomeNovo)
+    );
     setSelProfessores((prev) =>
       prev?.map((prof) =>
         normalizar(prof) === normalizar(nomeAntigo) ? nomeNovo : prof
@@ -1000,6 +1253,9 @@ export default function App() {
     setRegistros(result.registros);
     setEmailEntries(result.emailEntries);
     setControle(result.controle);
+    setCargaAlvo((prev) =>
+      renomearMateriaCargaAlvo(prev, siglaAntiga, siglaNova)
+    );
     return {
       aulasAtualizadas: result.aulasAtualizadas,
       professoresAtualizados: result.professoresAtualizados,
@@ -1038,24 +1294,46 @@ export default function App() {
     return items;
   }, [selDias, selHorarios, selTurmas, selProfessores, selSalas, onlyConflicts, showEspeciais]);
 
-  const handleExportPDF = () => {
-    exportScheduleToPDF({
-      registros: filteredResult.filtrado,
-      turmasVisiveis: filteredResult.turmasVisiveis,
-      diasUsados: filteredResult.diasUsados,
-      horariosUsados: filteredResult.horariosUsados,
+  // PDF da grade: filtrada da tela (exportação original), por turma
+  // (todas ou uma) ou por professor (todos ou um) — uma página A4 por
+  // turma/professor, sempre clara para impressão.
+  const handleExportPDF = (opcao: OpcaoExportarPdf) => {
+    setExportarPdfOpen(false);
+    if (opcao.tipo === 'filtrada') {
+      exportScheduleToPDF({
+        registros: filteredResult.filtrado,
+        turmasVisiveis: filteredResult.turmasVisiveis,
+        diasUsados: filteredResult.diasUsados,
+        horariosUsados: filteredResult.horariosUsados,
+        coresProf: dados.cores,
+        activeFilterSummary,
+      });
+      return;
+    }
+    exportGradeToPDF({
+      registros,
+      config: escolaConfig,
+      materias,
+      modo: opcao.tipo,
+      selecao: opcao.selecao,
+      professores: mergeProfessores(dados.professores, emailEntries),
       coresProf: dados.cores,
-      activeFilterSummary,
     });
   };
 
   const handleApplyEscola = (payload: EscolaApplyPayload) => {
+    // Ações em lote da aba Escola (importar horário substituindo a grade,
+    // salvar configurações removendo aulas) guardam a versão atual antes.
+    if (payload.motivoSnapshot) snapshotAtual(payload.motivoSnapshot);
     const clean = sanitizeEscolaConfig(payload.config);
     setActiveEscolaConfig(clean);
     setEscolaConfig(clean);
     setRegistros(payload.registros);
     if (payload.emails) setEmailEntries(payload.emails);
     if (payload.materias) setMaterias(payload.materias);
+    if (payload.indisponibilidades)
+      setIndisponibilidades(payload.indisponibilidades);
+    if (payload.cargaAlvo) setCargaAlvo(payload.cargaAlvo);
     if (payload.feriados) setFeriados(payload.feriados);
     if (payload.dispatchConfig) setDispatchConfig(payload.dispatchConfig);
     if (payload.limparControle) setControle({});
@@ -1070,6 +1348,8 @@ export default function App() {
     registros: override ? override.registros : registros,
     emails: override?.emails ?? emailEntries,
     materias: override?.materias ?? materias,
+    indisponibilidades: override?.indisponibilidades ?? indisponibilidades,
+    cargaAlvo: override?.cargaAlvo ?? cargaAlvo,
     feriados: override?.feriados ?? feriados,
     controle: override?.limparControle ? {} : controle,
     dispatchConfig: override?.dispatchConfig ?? dispatchConfig,
@@ -1077,6 +1357,106 @@ export default function App() {
 
   const sincronizarAtiva = (override?: EscolaApplyPayload): EscolasState =>
     replaceEscolaAtiva(escolasState, pacoteAtual(override));
+
+  // ---- Backup automático / histórico de versões ----
+  const escolaAtualSalva = (): EscolaSalva =>
+    ({
+      ...pacoteAtual(),
+      id: escolasState.ativaId,
+      atualizadoEm: new Date().toISOString(),
+    }) as EscolaSalva;
+
+  const registrarSnapshot = (escola: EscolaSalva, motivo: MotivoSnapshot) => {
+    const result = addSnapshot(
+      localStorage,
+      historicoRef.current,
+      escola,
+      motivo
+    );
+    historicoRef.current = result.snapshots;
+    setHistorico(result.snapshots);
+    setHistoricoAviso(
+      result.ok
+        ? null
+        : 'O armazenamento local está cheio e não foi possível guardar a versão de backup desta ação. Exporte um backup JSON na aba Escola e apague versões antigas do histórico.'
+    );
+  };
+
+  const snapshotAtual = (motivo: MotivoSnapshot) =>
+    registrarSnapshot(escolaAtualSalva(), motivo);
+
+  // Backup periódico ao abrir: uma versão por dia por escola, só se ela
+  // mudou desde a versão mais recente guardada.
+  useEffect(() => {
+    if (periodicoFeitoRef.current) return;
+    periodicoFeitoRef.current = true;
+    escolasIniciaisRef.current.escolas.forEach((escola) => {
+      if (deveCriarSnapshotPeriodico(historicoRef.current, escola)) {
+        registrarSnapshot(escola, 'periodico');
+      }
+    });
+    // Só na abertura; registrarSnapshot lê o ref do histórico.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const desfazerSnapshot = useMemo(
+    () => proximoDesfazer(historico, escolaAtualSalva()),
+    // escolaAtualSalva lê o pacote atual da tela.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      historico,
+      escolasState.ativaId,
+      escolaConfig,
+      registros,
+      emailEntries,
+      materias,
+      indisponibilidades,
+      cargaAlvo,
+      feriados,
+      controle,
+      dispatchConfig,
+    ]
+  );
+
+  const restaurarSnapshot = (
+    snapshot: SnapshotEscola,
+    motivoPre: MotivoSnapshot
+  ) => {
+    const base = sincronizarAtiva();
+    // Restaurar não apaga o histórico: o estado atual da escola-alvo
+    // (quando ela ainda existe) vira uma nova versão antes.
+    const alvoAtual =
+      snapshot.escolaId === escolasState.ativaId
+        ? escolaAtualSalva()
+        : base.escolas.find((e) => e.id === snapshot.escolaId);
+    if (alvoAtual) registrarSnapshot(alvoAtual, motivoPre);
+    const next = planejarRestauracao(base, snapshot);
+    ativarEscola(next, next.ativaId);
+  };
+
+  const handleRestoreSnapshot = (snapshotId: string) => {
+    const snapshot = historicoRef.current.find((s) => s.id === snapshotId);
+    if (snapshot) restaurarSnapshot(snapshot, 'antes-restaurar');
+  };
+
+  const handleUndoHistorico = () => {
+    const snapshot = proximoDesfazer(
+      historicoRef.current,
+      escolaAtualSalva()
+    );
+    if (snapshot) restaurarSnapshot(snapshot, 'antes-desfazer');
+  };
+
+  const handleManualSnapshot = () => snapshotAtual('manual');
+
+  const handleDeleteSnapshot = (snapshotId: string) => {
+    const restantes = historicoRef.current.filter(
+      (s) => s.id !== snapshotId
+    );
+    const result = saveHistorico(localStorage, restantes);
+    historicoRef.current = result.snapshots;
+    setHistorico(result.snapshots);
+  };
 
   const ativarEscola = (state: EscolasState, id: string) => {
     const alvo = state.escolas.find((e) => e.id === id) || getEscolaAtiva(state);
@@ -1087,6 +1467,8 @@ export default function App() {
     setRegistros(copia.registros);
     setEmailEntries(copia.emails);
     setMaterias(copia.materias);
+    setIndisponibilidades(copia.indisponibilidades);
+    setCargaAlvo(copia.cargaAlvo);
     setFeriados(copia.feriados);
     setControle(copia.controle);
     setDispatchConfig(copia.dispatchConfig);
@@ -1153,6 +1535,13 @@ export default function App() {
     // preserva primeiro as alterações atuais da ativa.
     const base =
       id === escolasState.ativaId ? escolasState : sincronizarAtiva(override);
+    // A escola excluída fica guardada no histórico e pode ser restaurada
+    // (recriada) depois pela aba Escola.
+    const alvo =
+      id === escolasState.ativaId
+        ? escolaAtualSalva()
+        : base.escolas.find((e) => e.id === id);
+    if (alvo) registrarSnapshot(alvo, 'excluir-escola');
     const next = removeEscola(base, id);
     ativarEscola(next, next.ativaId);
   };
@@ -1162,6 +1551,7 @@ export default function App() {
     override?: EscolaApplyPayload
   ) => {
     if (!novas.length) return;
+    snapshotAtual('importar-backup');
     const next = addEscolas(sincronizarAtiva(override), novas, 'last');
     ativarEscola(next, next.ativaId);
   };
@@ -1209,13 +1599,19 @@ export default function App() {
             {(
               [
                 { key: 'grade', label: 'Grade Horária' },
+                { key: 'quadro', label: 'Modo Quadro' },
                 { key: 'gerador', label: 'Gerador' },
                 { key: 'professores', label: 'Professores' },
                 { key: 'materias', label: 'Matérias' },
+                {
+                  key: 'auditoria',
+                  label: 'Auditoria',
+                  badge: auditoriaCadastros.total || undefined,
+                },
                 { key: 'feriados', label: 'Calendário' },
                 { key: 'workspace', label: 'Envios & Agenda' },
                 { key: 'escola', label: 'Escola' },
-              ] as { key: TabKey; label: string }[]
+              ] as { key: TabKey; label: string; badge?: number }[]
             ).map((item) => {
               const active = activeTab === item.key;
               return (
@@ -1223,13 +1619,18 @@ export default function App() {
                   key={item.key}
                   type="button"
                   onClick={() => setActiveTab(item.key)}
-                  className={`py-2 sm:py-5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`py-2 sm:py-5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                     active
                       ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
                       : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {item.label}
+                  {item.badge ? (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
+                      {item.badge}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -1285,7 +1686,9 @@ export default function App() {
           </div>
         )}
 
-        {/* Top Global Search + Workspace Controls */}
+        {/* Top Global Search + Workspace Controls (fora do Modo Quadro,
+            que é somente leitura para TV) */}
+        {activeTab !== 'quadro' && (
         <div className="mb-5 space-y-2.5 no-print">
           {/* Global Search Bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 sm:px-3.5 py-2.5 flex flex-wrap items-center gap-2.5 shadow-2xs">
@@ -1461,9 +1864,29 @@ export default function App() {
             </div>
           </div>
         </div>
+        )}
+
+        {activeTab === 'quadro' && (
+          <ModoQuadroView
+            key={escolasState.ativaId}
+            config={escolaConfig}
+            registros={registros}
+            feriados={feriados}
+            nomeEscola={escolaTitulo(escolaConfig)}
+            isDark={isDark}
+            onToggleTema={() => setIsDark((prev) => !prev)}
+          />
+        )}
 
         {activeTab === 'grade' && (
           <div className="space-y-5">
+            <CompartilharLinkPanel
+              key={`link-${escolasState.ativaId}`}
+              config={escolaConfig}
+              registros={registros}
+              turmas={dados.turmas}
+              professores={mergeProfessores(dados.professores, emailEntries)}
+            />
             {/* Print-only Header */}
             <div className="hidden print-only mb-3">
               <h1 className="text-lg font-bold text-slate-900">
@@ -1685,8 +2108,9 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={handleExportPDF}
-                    disabled={filteredResult.filtrado.length === 0}
+                    onClick={() => setExportarPdfOpen(true)}
+                    disabled={registros.length === 0}
+                    title="Exportar PDF: por turma, por professor ou grade filtrada da tela"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <FileDown className="w-3.5 h-3.5" />
@@ -1936,6 +2360,13 @@ export default function App() {
               config={escolaConfig}
               coresProf={dados.cores}
             />
+            <GradeProfessorPanel
+              key={`grade-${escolasState.ativaId}`}
+              registros={registros}
+              professores={mergeProfessores(dados.professores, emailEntries)}
+              config={escolaConfig}
+              coresProf={dados.cores}
+            />
             <ProfessorsView
               registros={registros}
               professores={dados.professores}
@@ -1953,6 +2384,8 @@ export default function App() {
                 setSelProfessores([prof]);
                 setActiveTab('grade');
               }}
+              buscaExterna={buscaProfessorExterna}
+              novoProfessorExterno={novoProfessorExterno}
             />
           </div>
         )}
@@ -1966,6 +2399,18 @@ export default function App() {
             onRequestUnlock={() => setPasswordModalOpen(true)}
             onUpdateMaterias={setMaterias}
             onRenameMateria={handleRenameMateria}
+            buscaExterna={buscaMateriaExterna}
+            novaMateriaExterna={novaMateriaExterna}
+          />
+        )}
+
+        {activeTab === 'auditoria' && (
+          <AuditoriaCadastrosPanel
+            key={escolasState.ativaId}
+            resultado={auditoriaCadastros}
+            config={escolaConfig}
+            nomeEscola={escolaTitulo(escolaConfig)}
+            onAcao={handleAcaoAuditoria}
           />
         )}
 
@@ -2053,6 +2498,9 @@ export default function App() {
               emails: nextEmails,
               feriados: nextFeriados,
             }) => {
+              if (nextReg || nextEmails || nextFeriados) {
+                snapshotAtual('importar-planilha');
+              }
               if (nextReg) {
                 setRegistros(nextReg);
                 // Spreadsheet may introduce new turmas/dias/horários:
@@ -2137,9 +2585,16 @@ export default function App() {
             key={escolasState.ativaId}
             config={escolaConfig}
             registros={registros}
+            materias={materias}
+            professores={mergeProfessores(dados.professores, emailEntries)}
+            indisponibilidades={indisponibilidades}
+            onChangeIndisponibilidades={setIndisponibilidades}
+            cargaAlvo={cargaAlvo}
+            onChangeCargaAlvo={setCargaAlvo}
             canEdit={isEditUnlocked}
             onRequestUnlock={() => setPasswordModalOpen(true)}
             onApply={(nextRegistros) => {
+              snapshotAtual('gerador');
               setRegistros(nextRegistros);
               limparFiltros();
             }}
@@ -2152,6 +2607,8 @@ export default function App() {
             registros={registros}
             emailEntries={emailEntries}
             materias={materias}
+            indisponibilidades={indisponibilidades}
+            cargaAlvo={cargaAlvo}
             feriados={feriados}
             controle={controle}
             dispatchConfig={dispatchConfig}
@@ -2171,6 +2628,13 @@ export default function App() {
             onRegisterDraftFlush={(flush) => {
               escolaDraftFlushRef.current = flush;
             }}
+            historicoSnapshots={historico}
+            desfazerSnapshot={desfazerSnapshot}
+            historicoAviso={historicoAviso}
+            onManualSnapshot={handleManualSnapshot}
+            onRestoreSnapshot={handleRestoreSnapshot}
+            onUndoHistorico={handleUndoHistorico}
+            onDeleteSnapshot={handleDeleteSnapshot}
           />
         )}
       </main>
@@ -2192,6 +2656,20 @@ export default function App() {
         onClose={() => setEditingCell(null)}
       />
 
+      <ExportarPdfModal
+        open={exportarPdfOpen}
+        turmas={dados.turmas}
+        professores={professoresPdfGrade({
+          registros,
+          config: escolaConfig,
+          modo: 'professor',
+          professores: mergeProfessores(dados.professores, emailEntries),
+        })}
+        registrosFiltrados={filteredResult.filtrado.length}
+        onClose={() => setExportarPdfOpen(false)}
+        onExportar={handleExportPDF}
+      />
+
       <PasswordModal
         open={passwordModalOpen}
         onUnlock={() => setIsEditUnlocked(true)}
@@ -2201,10 +2679,11 @@ export default function App() {
       <ConfirmModal
         open={confirmRestoreSchedule}
         title="Restaurar grade original da EMPMC 2026?"
-        description="Todas as alterações manuais feitas nas células da grade serão substituídas pelos dados originais do script."
+        description="Todas as alterações manuais feitas nas células da grade serão substituídas pelos dados originais do script. A versão atual é guardada no histórico (aba Escola) antes de restaurar."
         confirmLabel="Restaurar Grade"
         variant="danger"
         onConfirm={() => {
+          snapshotAtual('restaurar-grade-original');
           const clean = cloneEscolaConfig(DEFAULT_ESCOLA_CONFIG);
           setActiveEscolaConfig(clean);
           setEscolaConfig(clean);
@@ -2245,6 +2724,7 @@ export default function App() {
                   '⚠ O destino é bloco fixo/coletivo — no Gerador esses blocos ficam onde estão.',
                 ]
               : []),
+            'A versão atual da grade é guardada no histórico (aba Escola) antes da troca, para desfazer depois.',
             ...analiseTrocaPendente.conflitosNovos.map(
               (c) => `⚠ Cria conflito: ${descreverConflito(c)}`
             ),
@@ -2267,6 +2747,7 @@ export default function App() {
             analiseTrocaPendente.conflitosNovos.length > 0 ? 'danger' : 'primary'
           }
           onConfirm={() => {
+            snapshotAtual('troca');
             setRegistros(analiseTrocaPendente.registrosResultantes);
             setTrocaPendente(null);
             setTrocaOrigem(null);
