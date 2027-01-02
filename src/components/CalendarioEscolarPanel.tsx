@@ -23,13 +23,18 @@ import {
   CompromissoInput,
   dataBRDeData,
   dataBRDeISO,
+  EtiquetaDia,
+  etiquetasDoDia,
+  horarioCompacto,
   horarioCompromisso,
   isoDeDataBR,
   mesVizinho,
   montarMesCalendario,
   ordenarCompromissos,
   removerCompromisso,
+  resumoAcessivelDia,
   rotuloTipoCompromisso,
+  rotuloTipoData,
   TIPOS_COMPROMISSO,
   validarCompromisso,
 } from '../utils/compromissos';
@@ -67,18 +72,75 @@ const SELOS_COMPROMISSO: Record<TipoCompromisso, string> = {
   outro: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300',
 };
 
+/** Faixa lateral da etiqueta do compromisso, na cor forte do tipo. */
+const BORDAS_COMPROMISSO: Record<TipoCompromisso, string> = {
+  reuniao: 'border-l-violet-500',
+  avaliacao: 'border-l-rose-500',
+  conselho: 'border-l-indigo-500',
+  entrega: 'border-l-emerald-500',
+  evento: 'border-l-sky-500',
+  outro: 'border-l-slate-400',
+};
+
+type TipoData = NonNullable<FeriadoItem['tipo']>;
+
+const CORES_DATA: Record<TipoData, string> = {
+  feriado: 'bg-red-500',
+  recesso: 'bg-orange-500',
+  marco: 'bg-blue-500',
+  condicional: 'bg-amber-500',
+};
+
+/** Etiqueta da data do calendário: discreta, sem competir com compromisso. */
+const SELOS_DATA: Record<TipoData, string> = {
+  feriado: 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300',
+  recesso:
+    'bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300',
+  marco: 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300',
+  condicional:
+    'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300',
+};
+
+const BORDAS_DATA: Record<TipoData, string> = {
+  feriado: 'border-l-red-500',
+  recesso: 'border-l-orange-500',
+  marco: 'border-l-blue-500',
+  condicional: 'border-l-amber-500',
+};
+
 function corFeriado(f: FeriadoItem): string {
-  if (f.tipo === 'marco') return 'bg-blue-500';
-  if (f.tipo === 'condicional') return 'bg-amber-500';
-  if (f.tipo === 'recesso') return 'bg-orange-500';
-  return 'bg-red-500';
+  return CORES_DATA[f.tipo || 'feriado'];
 }
 
-function rotuloFeriado(f: FeriadoItem): string {
-  if (f.tipo === 'marco') return 'Marco';
-  if (f.tipo === 'condicional') return 'Condicional';
-  if (f.tipo === 'recesso') return 'Recesso';
-  return 'Feriado';
+/**
+ * Etiqueta dentro da célula do dia: faixinha colorida por tipo, com
+ * horário (compacto no celular: "14h"; completo no computador: "14:00")
+ * e título truncado com reticências. Uma linha só, nunca estoura a célula.
+ */
+function etiquetaCelula(etiqueta: EtiquetaDia, indice: number) {
+  const cores =
+    etiqueta.origem === 'compromisso' && etiqueta.tipoCompromisso
+      ? `${SELOS_COMPROMISSO[etiqueta.tipoCompromisso]} ${BORDAS_COMPROMISSO[etiqueta.tipoCompromisso]}`
+      : `${SELOS_DATA[etiqueta.tipoData || 'feriado']} ${BORDAS_DATA[etiqueta.tipoData || 'feriado']}`;
+  return (
+    <span
+      key={`${etiqueta.origem}-${etiqueta.id}`}
+      title={etiqueta.tituloCompleto}
+      className={`${
+        indice >= 2 ? 'hidden sm:flex' : 'flex'
+      } items-center gap-1 min-w-0 rounded-[4px] border-l-[3px] px-1 py-[2px] text-[10px] leading-[13px] sm:text-[11px] sm:leading-[14px] ${
+        etiqueta.origem === 'compromisso' ? 'font-medium' : 'font-normal'
+      } ${cores}`}
+    >
+      {etiqueta.horario && (
+        <span className="shrink-0 font-semibold tabular-nums">
+          <span className="sm:hidden">{horarioCompacto(etiqueta.horario)}</span>
+          <span className="hidden sm:inline">{etiqueta.horario}</span>
+        </span>
+      )}
+      <span className="truncate">{etiqueta.titulo}</span>
+    </span>
+  );
 }
 
 const inputClass =
@@ -516,7 +578,7 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
   ) : null;
 
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -524,8 +586,8 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
           </h3>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Feriados, recessos e compromissos (reuniões, avaliações, conselhos)
-            num mês só. Toque num dia para abrir a janela dele. Compromisso
-            não cancela aula.
+            num mês só, em etiquetas coloridas dentro de cada dia. Toque num
+            dia para abrir a janela dele. Compromisso não cancela aula.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -554,114 +616,122 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] border-collapse" aria-label={`Calendário de ${mes.titulo}`}>
-          <thead>
-            <tr>
-              {['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((d) => (
-                <th
-                  key={d}
-                  className="px-1 py-1.5 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400"
-                >
-                  {d}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {mes.semanas.map((semana, i) => (
-              <tr key={i}>
-                {semana.map((celula) => {
-                  const selecionado = celula.dataBR === diaSelecionado;
-                  const total = celula.feriados.length + celula.compromissos.length;
-                  return (
-                    <td key={celula.dataBR} className="p-0.5 align-top">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDiaSelecionado(celula.dataBR);
-                          setDiaAberto(true);
-                        }}
-                        aria-pressed={selecionado}
-                        aria-haspopup="dialog"
-                        aria-label={`${celula.dataBR}${total ? `, ${total} item(ns)` : ''}. Abrir janela do dia`}
-                        className={`w-full min-h-[64px] sm:min-h-[84px] rounded-md border px-1.5 py-1 text-left align-top transition-colors cursor-pointer ${
-                          selecionado
-                            ? 'border-blue-600 ring-2 ring-blue-600/40 bg-blue-50 dark:bg-blue-950/50'
-                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                        } ${celula.mesAtual ? '' : 'opacity-40'}`}
-                      >
-                        <span
-                          className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-sm font-semibold tabular-nums ${
-                            celula.hoje
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-800 dark:text-slate-200'
-                          }`}
-                        >
-                          {celula.dia}
-                        </span>
-                        <span className="mt-1 flex flex-wrap gap-1">
-                          {celula.feriados.map((f) => (
-                            <span
-                              key={f.id}
-                              title={`${rotuloFeriado(f)}: ${f.descricao}`}
-                              className={`w-2 h-2 rounded-full ${corFeriado(f)}`}
-                            />
-                          ))}
-                          {celula.compromissos.map((c) => (
-                            <span
-                              key={c.id}
-                              title={`${rotuloTipoCompromisso(c.tipo)}: ${c.titulo}`}
-                              className={`w-2 h-2 rounded-full ${CORES_COMPROMISSO[c.tipo]}`}
-                            />
-                          ))}
-                        </span>
-                        <span className="mt-1 hidden sm:block space-y-0.5">
-                          {celula.feriados.slice(0, 1).map((f) => (
-                            <span
-                              key={f.id}
-                              className="block truncate text-[11px] leading-tight text-slate-600 dark:text-slate-300"
-                            >
-                              {f.descricao}
-                            </span>
-                          ))}
-                          {celula.compromissos.slice(0, 2).map((c) => (
-                            <span
-                              key={c.id}
-                              className="block truncate text-[11px] leading-tight font-medium text-slate-800 dark:text-slate-200"
-                            >
-                              {c.inicio ? `${c.inicio} ` : ''}
-                              {c.titulo}
-                            </span>
-                          ))}
-                          {total > 3 && (
-                            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                              +{total - 3} mais
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                    </td>
-                  );
-                })}
-              </tr>
+      {/* Mês sem rolagem horizontal: colunas iguais (table-fixed) e
+          etiquetas truncadas cabem até no celular estreito. */}
+      <table
+        className="w-full table-fixed border-collapse"
+        aria-label={`Calendário de ${mes.titulo}`}
+      >
+        <thead>
+          <tr>
+            {['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((d) => (
+              <th
+                key={d}
+                className="px-1 py-1.5 text-[11px] sm:text-xs font-semibold uppercase text-slate-500 dark:text-slate-400"
+              >
+                {d}
+              </th>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </tr>
+        </thead>
+        <tbody>
+          {mes.semanas.map((semana, i) => (
+            <tr key={i}>
+              {semana.map((celula) => {
+                const selecionado = celula.dataBR === diaSelecionado;
+                // Computador: até 3 etiquetas. Celular: 2 (a 3ª fica
+                // oculta via CSS e entra na conta do "+N mais").
+                const { visiveis, restantes, total } = etiquetasDoDia(
+                  celula.feriados,
+                  celula.compromissos,
+                  3
+                );
+                const fimDeSemana = [0, 6].includes(celula.data.getDay());
+                return (
+                  <td key={celula.dataBR} className="p-0.5 align-top">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDiaSelecionado(celula.dataBR);
+                        setDiaAberto(true);
+                      }}
+                      aria-pressed={selecionado}
+                      aria-haspopup="dialog"
+                      aria-label={resumoAcessivelDia(
+                        celula.dataBR,
+                        celula.feriados,
+                        celula.compromissos
+                      )}
+                      className={`flex w-full h-[102px] sm:h-[128px] flex-col overflow-hidden rounded-md border px-1 py-1 sm:px-1.5 text-left align-top transition-colors cursor-pointer ${
+                        selecionado
+                          ? 'border-blue-600 ring-2 ring-blue-600/40 bg-blue-50 dark:bg-blue-950/50'
+                          : celula.hoje
+                            ? 'border-blue-400 dark:border-blue-700 bg-blue-50/60 dark:bg-blue-950/40 hover:bg-blue-50 dark:hover:bg-blue-950/60'
+                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                      } ${celula.mesAtual ? '' : 'opacity-50'}`}
+                    >
+                      <span
+                        className={`inline-flex shrink-0 items-center justify-center w-6 h-6 rounded-full text-sm font-semibold tabular-nums ${
+                          celula.hoje
+                            ? 'bg-blue-600 text-white'
+                            : fimDeSemana
+                              ? 'text-slate-400 dark:text-slate-500'
+                              : 'text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        {celula.dia}
+                      </span>
+                      {/* O aria-label do botão já resume o dia inteiro;
+                          as etiquetas são só visuais. */}
+                      <span
+                        aria-hidden="true"
+                        className="mt-1 flex w-full min-w-0 flex-col gap-1"
+                      >
+                        {visiveis.map(etiquetaCelula)}
+                        {total > 2 && (
+                          <span className="px-1 text-[10px] leading-[13px] font-medium text-slate-500 dark:text-slate-400 sm:hidden">
+                            +{total - 2} mais
+                          </span>
+                        )}
+                        {restantes > 0 && (
+                          <span className="hidden px-1 text-[11px] leading-[14px] font-medium text-slate-500 dark:text-slate-400 sm:block">
+                            +{restantes} mais
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
 
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300" aria-label="Legenda">
-        {[
-          ['bg-red-500', 'Feriado'],
-          ['bg-orange-500', 'Recesso'],
-          ['bg-blue-500', 'Marco'],
-          ['bg-amber-500', 'Condicional'],
-          ...TIPOS_COMPROMISSO.map(
-            (t) => [CORES_COMPROMISSO[t.tipo], t.rotulo] as [string, string]
-          ),
-        ].map(([cor, rotulo]) => (
+      <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-600 dark:text-slate-300" aria-label="Legenda das etiquetas">
+        {(
+          [
+            ...(['feriado', 'recesso', 'marco', 'condicional'] as TipoData[]).map(
+              (tipo) =>
+                [
+                  `${SELOS_DATA[tipo]} ${BORDAS_DATA[tipo]}`,
+                  rotuloTipoData(tipo),
+                ] as [string, string]
+            ),
+            ...TIPOS_COMPROMISSO.map(
+              (t) =>
+                [
+                  `${SELOS_COMPROMISSO[t.tipo]} ${BORDAS_COMPROMISSO[t.tipo]}`,
+                  t.rotulo,
+                ] as [string, string]
+            ),
+          ]
+        ).map(([cores, rotulo]) => (
           <li key={rotulo} className="inline-flex items-center gap-1.5">
-            <span className={`w-2 h-2 rounded-full ${cor}`} aria-hidden />
+            <span
+              className={`w-4 h-2.5 rounded-[3px] border-l-[3px] ${cores}`}
+              aria-hidden
+            />
             {rotulo}
           </li>
         ))}
@@ -788,7 +858,7 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
                             {f.descricao}
                           </span>
                           <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                            {rotuloFeriado(f)}
+                            {rotuloTipoData(f.tipo)}
                           </span>
                         </li>
                       ))}

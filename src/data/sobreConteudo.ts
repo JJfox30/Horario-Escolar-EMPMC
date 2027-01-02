@@ -199,6 +199,7 @@ export const GUIA_SECOES: GuiaSecao[] = [
         paraQueServe:
           'Mostra o mês inteiro com feriados, recessos, marcos e compromissos da escola (reunião, avaliação, conselho de classe, entrega, evento). Compromisso não cancela aula: ele só aparece no calendário e no Modo Quadro.',
         passos: [
+          'Cada dia mostra etiquetas coloridas com horário e título do compromisso (feriado/recesso/marco aparece discreto no topo). Cabem duas etiquetas no celular e três no computador; o restante vira “+N mais”.',
           'Navegue pelos meses com as setas ou volte para “Hoje”; toque num dia para abrir a janela dele, com feriados, recessos e compromissos do dia.',
           'Na janela do dia, com a edição desbloqueada, toque em “Adicionar compromisso” e informe título, tipo, data e, se quiser, horário, turma, professor e observação. Sem horário, vale o dia inteiro. Com a edição bloqueada, a janela é só de visualização.',
           'Se a turma ou o professor tiver aula naquele horário, o app avisa — mas deixa salvar mesmo assim.',
@@ -349,6 +350,15 @@ export const GUIA_SECOES: GuiaSecao[] = [
 ];
 
 export const TIMELINE_ATUALIZACOES: AtualizacaoTimeline[] = [
+  {
+    data: '02/01/2027',
+    titulo: 'Compromissos visíveis no calendário mensal',
+    itens: [
+      'Os compromissos aparecem dentro da célula do dia como etiquetas coloridas por tipo, com horário e título — sem precisar abrir o dia para saber o que tem nele.',
+      'Feriado, recesso, marco e condicional aparecem como etiqueta discreta no topo do dia; quando há mais itens do que cabem, o restante vira “+N mais” (duas etiquetas no celular, três no computador).',
+      'O mês inteiro cabe na largura do celular, sem rolagem horizontal.',
+    ],
+  },
   {
     data: '02/01/2027',
     titulo: 'Ajuste de interface: imprimir e janela do dia',
