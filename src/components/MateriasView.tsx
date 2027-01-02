@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import {
   EmailEntry,
@@ -25,6 +25,17 @@ interface MateriasViewProps {
     nomeNovo: string,
     siglaNova: string
   ) => { aulasAtualizadas: number; professoresAtualizados: number; merged: boolean };
+  /** Busca vinda da auditoria de cadastros (nonce força reaplicar). */
+  buscaExterna?: { texto: string; nonce: number } | null;
+  /**
+   * "Cadastrar matéria" vindo da auditoria: abre o formulário
+   * pré-preenchido, sem salvar nada — quem confirma é o usuário.
+   */
+  novaMateriaExterna?: {
+    sigla: string;
+    nome?: string;
+    nonce: number;
+  } | null;
 }
 
 export const MateriasView: React.FC<MateriasViewProps> = ({
@@ -35,6 +46,8 @@ export const MateriasView: React.FC<MateriasViewProps> = ({
   onRequestUnlock,
   onUpdateMaterias,
   onRenameMateria,
+  buscaExterna,
+  novaMateriaExterna,
 }) => {
   const [search, setSearch] = useState('');
   const [addOpen, setAddOpen] = useState(false);
@@ -51,6 +64,35 @@ export const MateriasView: React.FC<MateriasViewProps> = ({
     type: 'ok' | 'erro';
     text: string;
   } | null>(null);
+
+  // Navegação da auditoria de cadastros: busca e formulário de cadastro
+  // pré-preenchido (nada é salvo sem o usuário confirmar).
+  const buscaExternaAplicada = useRef(0);
+  useEffect(() => {
+    if (!buscaExterna || buscaExterna.nonce === buscaExternaAplicada.current) {
+      return;
+    }
+    buscaExternaAplicada.current = buscaExterna.nonce;
+    setSearch(buscaExterna.texto);
+  }, [buscaExterna]);
+
+  const novaMateriaAplicada = useRef(0);
+  useEffect(() => {
+    if (
+      !novaMateriaExterna ||
+      novaMateriaExterna.nonce === novaMateriaAplicada.current
+    ) {
+      return;
+    }
+    novaMateriaAplicada.current = novaMateriaExterna.nonce;
+    setSearch('');
+    setBulkOpen(false);
+    setAddOpen(true);
+    setSigla(cleanSigla(novaMateriaExterna.sigla));
+    setNome(novaMateriaExterna.nome || '');
+    if (!canEdit) onRequestUnlock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [novaMateriaExterna]);
 
   const stats = useMemo(() => {
     const map = new Map<string, { aulas: number; professores: Set<string> }>();
