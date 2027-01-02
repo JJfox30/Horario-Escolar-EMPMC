@@ -114,6 +114,16 @@ import {
   ScheduleConflict,
 } from './components/ConflictAuditPanel';
 import {
+  addSnapshot,
+  deveCriarSnapshotPeriodico,
+  loadHistorico,
+  MotivoSnapshot,
+  planejarRestauracao,
+  proximoDesfazer,
+  saveHistorico,
+  SnapshotEscola,
+} from './utils/backupHistorico';
+import {
   analisarTroca,
   CelulaRef,
   chaveCelula,
@@ -367,6 +377,17 @@ export default function App() {
     }
   });
   const escolaInicial = getEscolaAtiva(escolasState);
+
+  // Histórico de versões (backup automático local). O ref espelha o
+  // estado para vários snapshots no mesmo clique se acumularem sem
+  // depender de estado ainda não propagado.
+  const [historico, setHistorico] = useState<SnapshotEscola[]>(() =>
+    loadHistorico(localStorage)
+  );
+  const historicoRef = useRef(historico);
+  const [historicoAviso, setHistoricoAviso] = useState<string | null>(null);
+  const escolasIniciaisRef = useRef(escolasState);
+  const periodicoFeitoRef = useRef(false);
 
   const [registros, setRegistros] = useState<RegistroAula[]>(() =>
     cloneEscolaSalva(escolaInicial).registros
@@ -1095,6 +1116,9 @@ export default function App() {
   };
 
   const handleApplyEscola = (payload: EscolaApplyPayload) => {
+    // Ações em lote da aba Escola (importar horário substituindo a grade,
+    // salvar configurações removendo aulas) guardam a versão atual antes.
+    if (payload.motivoSnapshot) snapshotAtual(payload.motivoSnapshot);
     const clean = sanitizeEscolaConfig(payload.config);
     setActiveEscolaConfig(clean);
     setEscolaConfig(clean);
@@ -1127,6 +1151,106 @@ export default function App() {
 
   const sincronizarAtiva = (override?: EscolaApplyPayload): EscolasState =>
     replaceEscolaAtiva(escolasState, pacoteAtual(override));
+
+  // ---- Backup automático / histórico de versões ----
+  const escolaAtualSalva = (): EscolaSalva =>
+    ({
+      ...pacoteAtual(),
+      id: escolasState.ativaId,
+      atualizadoEm: new Date().toISOString(),
+    }) as EscolaSalva;
+
+  const registrarSnapshot = (escola: EscolaSalva, motivo: MotivoSnapshot) => {
+    const result = addSnapshot(
+      localStorage,
+      historicoRef.current,
+      escola,
+      motivo
+    );
+    historicoRef.current = result.snapshots;
+    setHistorico(result.snapshots);
+    setHistoricoAviso(
+      result.ok
+        ? null
+        : 'O armazenamento local está cheio e não foi possível guardar a versão de backup desta ação. Exporte um backup JSON na aba Escola e apague versões antigas do histórico.'
+    );
+  };
+
+  const snapshotAtual = (motivo: MotivoSnapshot) =>
+    registrarSnapshot(escolaAtualSalva(), motivo);
+
+  // Backup periódico ao abrir: uma versão por dia por escola, só se ela
+  // mudou desde a versão mais recente guardada.
+  useEffect(() => {
+    if (periodicoFeitoRef.current) return;
+    periodicoFeitoRef.current = true;
+    escolasIniciaisRef.current.escolas.forEach((escola) => {
+      if (deveCriarSnapshotPeriodico(historicoRef.current, escola)) {
+        registrarSnapshot(escola, 'periodico');
+      }
+    });
+    // Só na abertura; registrarSnapshot lê o ref do histórico.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const desfazerSnapshot = useMemo(
+    () => proximoDesfazer(historico, escolaAtualSalva()),
+    // escolaAtualSalva lê o pacote atual da tela.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      historico,
+      escolasState.ativaId,
+      escolaConfig,
+      registros,
+      emailEntries,
+      materias,
+      indisponibilidades,
+      cargaAlvo,
+      feriados,
+      controle,
+      dispatchConfig,
+    ]
+  );
+
+  const restaurarSnapshot = (
+    snapshot: SnapshotEscola,
+    motivoPre: MotivoSnapshot
+  ) => {
+    const base = sincronizarAtiva();
+    // Restaurar não apaga o histórico: o estado atual da escola-alvo
+    // (quando ela ainda existe) vira uma nova versão antes.
+    const alvoAtual =
+      snapshot.escolaId === escolasState.ativaId
+        ? escolaAtualSalva()
+        : base.escolas.find((e) => e.id === snapshot.escolaId);
+    if (alvoAtual) registrarSnapshot(alvoAtual, motivoPre);
+    const next = planejarRestauracao(base, snapshot);
+    ativarEscola(next, next.ativaId);
+  };
+
+  const handleRestoreSnapshot = (snapshotId: string) => {
+    const snapshot = historicoRef.current.find((s) => s.id === snapshotId);
+    if (snapshot) restaurarSnapshot(snapshot, 'antes-restaurar');
+  };
+
+  const handleUndoHistorico = () => {
+    const snapshot = proximoDesfazer(
+      historicoRef.current,
+      escolaAtualSalva()
+    );
+    if (snapshot) restaurarSnapshot(snapshot, 'antes-desfazer');
+  };
+
+  const handleManualSnapshot = () => snapshotAtual('manual');
+
+  const handleDeleteSnapshot = (snapshotId: string) => {
+    const restantes = historicoRef.current.filter(
+      (s) => s.id !== snapshotId
+    );
+    const result = saveHistorico(localStorage, restantes);
+    historicoRef.current = result.snapshots;
+    setHistorico(result.snapshots);
+  };
 
   const ativarEscola = (state: EscolasState, id: string) => {
     const alvo = state.escolas.find((e) => e.id === id) || getEscolaAtiva(state);
@@ -1205,6 +1329,13 @@ export default function App() {
     // preserva primeiro as alterações atuais da ativa.
     const base =
       id === escolasState.ativaId ? escolasState : sincronizarAtiva(override);
+    // A escola excluída fica guardada no histórico e pode ser restaurada
+    // (recriada) depois pela aba Escola.
+    const alvo =
+      id === escolasState.ativaId
+        ? escolaAtualSalva()
+        : base.escolas.find((e) => e.id === id);
+    if (alvo) registrarSnapshot(alvo, 'excluir-escola');
     const next = removeEscola(base, id);
     ativarEscola(next, next.ativaId);
   };
@@ -1214,6 +1345,7 @@ export default function App() {
     override?: EscolaApplyPayload
   ) => {
     if (!novas.length) return;
+    snapshotAtual('importar-backup');
     const next = addEscolas(sincronizarAtiva(override), novas, 'last');
     ativarEscola(next, next.ativaId);
   };
@@ -2112,6 +2244,9 @@ export default function App() {
               emails: nextEmails,
               feriados: nextFeriados,
             }) => {
+              if (nextReg || nextEmails || nextFeriados) {
+                snapshotAtual('importar-planilha');
+              }
               if (nextReg) {
                 setRegistros(nextReg);
                 // Spreadsheet may introduce new turmas/dias/horários:
@@ -2205,6 +2340,7 @@ export default function App() {
             canEdit={isEditUnlocked}
             onRequestUnlock={() => setPasswordModalOpen(true)}
             onApply={(nextRegistros) => {
+              snapshotAtual('gerador');
               setRegistros(nextRegistros);
               limparFiltros();
             }}
@@ -2238,6 +2374,13 @@ export default function App() {
             onRegisterDraftFlush={(flush) => {
               escolaDraftFlushRef.current = flush;
             }}
+            historicoSnapshots={historico}
+            desfazerSnapshot={desfazerSnapshot}
+            historicoAviso={historicoAviso}
+            onManualSnapshot={handleManualSnapshot}
+            onRestoreSnapshot={handleRestoreSnapshot}
+            onUndoHistorico={handleUndoHistorico}
+            onDeleteSnapshot={handleDeleteSnapshot}
           />
         )}
       </main>
@@ -2268,10 +2411,11 @@ export default function App() {
       <ConfirmModal
         open={confirmRestoreSchedule}
         title="Restaurar grade original da EMPMC 2026?"
-        description="Todas as alterações manuais feitas nas células da grade serão substituídas pelos dados originais do script."
+        description="Todas as alterações manuais feitas nas células da grade serão substituídas pelos dados originais do script. A versão atual é guardada no histórico (aba Escola) antes de restaurar."
         confirmLabel="Restaurar Grade"
         variant="danger"
         onConfirm={() => {
+          snapshotAtual('restaurar-grade-original');
           const clean = cloneEscolaConfig(DEFAULT_ESCOLA_CONFIG);
           setActiveEscolaConfig(clean);
           setEscolaConfig(clean);
@@ -2312,6 +2456,7 @@ export default function App() {
                   '⚠ O destino é bloco fixo/coletivo — no Gerador esses blocos ficam onde estão.',
                 ]
               : []),
+            'A versão atual da grade é guardada no histórico (aba Escola) antes da troca, para desfazer depois.',
             ...analiseTrocaPendente.conflitosNovos.map(
               (c) => `⚠ Cria conflito: ${descreverConflito(c)}`
             ),
@@ -2334,6 +2479,7 @@ export default function App() {
             analiseTrocaPendente.conflitosNovos.length > 0 ? 'danger' : 'primary'
           }
           onConfirm={() => {
+            snapshotAtual('troca');
             setRegistros(analiseTrocaPendente.registrosResultantes);
             setTrocaPendente(null);
             setTrocaOrigem(null);
