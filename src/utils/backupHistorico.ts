@@ -399,6 +399,11 @@ export function resumoImpactoRestauracao(
     ),
     seta('Carga-alvo', atual.cargaAlvo.length, alvo.cargaAlvo.length),
     seta('Calendário', atual.feriados.length, alvo.feriados.length),
+    seta(
+      'Compromissos',
+      atual.compromissos?.length || 0,
+      alvo.compromissos?.length || 0
+    ),
     'O estado atual vira uma nova versão no histórico antes de restaurar, então dá para voltar atrás.'
   );
   return linhas;

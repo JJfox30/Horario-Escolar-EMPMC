@@ -80,6 +80,34 @@ export interface FeriadoItem {
   tipo?: 'feriado' | 'recesso' | 'marco' | 'condicional';
 }
 
+export type TipoCompromisso =
+  | 'reuniao'
+  | 'avaliacao'
+  | 'conselho'
+  | 'entrega'
+  | 'evento'
+  | 'outro';
+
+/**
+ * Compromisso do calendário escolar (reunião, avaliação, conselho de
+ * classe, entrega, evento...). Diferente de feriado/recesso, compromisso
+ * NÃO cancela aula: ele só aparece no calendário e no Modo Quadro, com
+ * aviso discreto quando bate com aula da turma/professor envolvidos.
+ * Sem `inicio`/`fim`, vale o dia inteiro. Vale só para esta escola.
+ */
+export interface CompromissoItem {
+  id: string;
+  titulo: string;
+  tipo: TipoCompromisso;
+  dataBR: string; // dd/MM/yyyy
+  inicio?: string; // HH:MM
+  fim?: string; // HH:MM
+  turma?: string;
+  /** Rótulo cadastrado do professor (ex.: "CIE KÊNIA"). */
+  professor?: string;
+  observacao?: string;
+}
+
 export interface EmailEntry {
   nome: string;
   email: string;
@@ -147,6 +175,7 @@ export interface EscolaSalva {
   indisponibilidades: IndisponibilidadeProfessor[];
   cargaAlvo: CargaAlvoEntry[];
   feriados: FeriadoItem[];
+  compromissos: CompromissoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;
   atualizadoEm: string;

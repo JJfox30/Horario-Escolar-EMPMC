@@ -7,7 +7,12 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { FeriadoItem } from '../types/schedule';
+import {
+  CompromissoItem,
+  EscolaConfig,
+  FeriadoItem,
+  RegistroAula,
+} from '../types/schedule';
 import { parseDataBR } from '../utils/scheduleParser';
 import { isDataSemAula } from '../utils/calendarioEscolar2027';
 import {
@@ -17,9 +22,14 @@ import {
   montarPreviaFeriados,
 } from '../utils/feriadosBrasilApi';
 import { ConfirmModal } from './ConfirmModal';
+import { CalendarioEscolarPanel } from './CalendarioEscolarPanel';
 
 interface HolidaysViewProps {
   feriados: FeriadoItem[];
+  compromissos: CompromissoItem[];
+  config: EscolaConfig;
+  registros: RegistroAula[];
+  professores: string[];
   /** Ano letivo da escola ativa: ano padrão da importação de feriados. */
   anoLetivo: number;
   canEdit: boolean;
@@ -32,10 +42,15 @@ interface HolidaysViewProps {
   onImportFeriados: (selecionados: FeriadoNacional[]) => void;
   onRemoveFeriado: (id: string) => void;
   onRestoreDefaults: () => void;
+  onUpdateCompromissos: (compromissos: CompromissoItem[]) => void;
 }
 
 export const HolidaysView: React.FC<HolidaysViewProps> = ({
   feriados,
+  compromissos,
+  config,
+  registros,
+  professores,
   anoLetivo,
   canEdit,
   onRequestUnlock,
@@ -43,6 +58,7 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
   onImportFeriados,
   onRemoveFeriado,
   onRestoreDefaults,
+  onUpdateCompromissos,
 }) => {
   const [dateInput, setDateInput] = useState('');
   const [descInput, setDescInput] = useState('');
@@ -164,10 +180,10 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Calendário escolar — feriados, recessos e marcos
+            Calendário escolar — feriados, recessos, marcos e compromissos
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-            {feriados.length} datas cadastradas · {feriados.filter(isDataSemAula).length} sem aula são descontadas no Google Agenda; marcos e datas condicionais só aparecem no calendário
+            {feriados.length} datas cadastradas · {compromissos.length} compromisso(s) · {feriados.filter(isDataSemAula).length} sem aula são descontadas no Google Agenda; marcos, datas condicionais e compromissos só aparecem no calendário
           </p>
         </div>
         {canEdit ? (
@@ -197,6 +213,17 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
         não informa as datas; quando a escola divulgar, cadastre cada sábado
         aqui e na grade.
       </div>
+
+      <CalendarioEscolarPanel
+        feriados={feriados}
+        compromissos={compromissos}
+        config={config}
+        registros={registros}
+        professores={professores}
+        canEdit={canEdit}
+        onRequestUnlock={onRequestUnlock}
+        onUpdateCompromissos={onUpdateCompromissos}
+      />
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-end gap-3 sm:gap-4">

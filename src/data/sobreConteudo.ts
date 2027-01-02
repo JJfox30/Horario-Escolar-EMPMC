@@ -183,7 +183,7 @@ export const GUIA_SECOES: GuiaSecao[] = [
   {
     id: 'calendario',
     titulo: 'Calendário',
-    resumo: 'Feriados, recessos e marcos do ano letivo.',
+    resumo: 'Calendário mensal com feriados, recessos, marcos e compromissos.',
     itens: [
       {
         titulo: 'Tipos de data',
@@ -192,6 +192,18 @@ export const GUIA_SECOES: GuiaSecao[] = [
         passos: [
           'Adicione datas escolhendo o tipo: Feriado, Recesso, Marco ou Condicional.',
           'O calendário 2027 da SMED/BH já vem cadastrado, incluindo o aviso dos sábados letivos (datas ainda não divulgadas).',
+        ],
+      },
+      {
+        titulo: 'Calendário mensal e compromissos',
+        paraQueServe:
+          'Mostra o mês inteiro com feriados, recessos, marcos e compromissos da escola (reunião, avaliação, conselho de classe, entrega, evento). Compromisso não cancela aula: ele só aparece no calendário e no Modo Quadro.',
+        passos: [
+          'Navegue pelos meses com as setas ou volte para “Hoje”; toque num dia para ver o detalhe dele.',
+          'Com a edição desbloqueada, toque em “Adicionar compromisso” e informe título, tipo, data e, se quiser, horário, turma, professor e observação. Sem horário, vale o dia inteiro.',
+          'Se a turma ou o professor tiver aula naquele horário, o app avisa — mas deixa salvar mesmo assim.',
+          'Edite ou exclua pela lista de compromissos, que tem filtro por tipo e por turma.',
+          'Os compromissos de hoje e o próximo aparecem no Modo Quadro.',
         ],
       },
       {
@@ -292,7 +304,7 @@ export const GUIA_SECOES: GuiaSecao[] = [
       {
         titulo: 'Modo Quadro (TV)',
         paraQueServe:
-          'Tela cheia com a grade do dia, relógio, destaque da aula atual e o clima da cidade (temperatura, condição, mínima/máxima e chance de chuva, via Open-Meteo) — para TV ou tablet na sala dos professores.',
+          'Tela cheia com a grade do dia, relógio, destaque da aula atual, o clima da cidade (temperatura, condição, mínima/máxima e chance de chuva, via Open-Meteo) e os compromissos de hoje e o próximo — para TV ou tablet na sala dos professores.',
         passos: [
           'Abra a aba Modo Quadro no aparelho da TV.',
           'Ele atualiza sozinho e, em feriado ou recesso, mostra o próximo dia letivo.',
@@ -337,6 +349,15 @@ export const GUIA_SECOES: GuiaSecao[] = [
 ];
 
 export const TIMELINE_ATUALIZACOES: AtualizacaoTimeline[] = [
+  {
+    data: '02/01/2027',
+    titulo: 'Compromissos e calendário escolar',
+    itens: [
+      'A aba Calendário ganhou visão mensal com feriados, recessos, marcos e compromissos (reuniões, avaliações, conselhos de classe, entregas e eventos), detalhe do dia ao tocar e filtro por tipo/turma.',
+      'Compromisso tem data, horário opcional, turma, professor e observação; não cancela aula e avisa quando bate com aula da turma ou do professor.',
+      'Os compromissos de hoje e o próximo aparecem no Modo Quadro.',
+    ],
+  },
   {
     data: '02/01/2027',
     titulo: 'Clima no Modo Quadro via Open-Meteo',
