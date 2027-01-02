@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CargaAlvoEntry,
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
@@ -55,6 +56,7 @@ export interface EscolaApplyPayload {
   emails?: EmailEntry[];
   materias?: MateriaEntry[];
   indisponibilidades?: IndisponibilidadeProfessor[];
+  cargaAlvo?: CargaAlvoEntry[];
   feriados?: FeriadoItem[];
   dispatchConfig?: DispatchConfig;
   limparControle?: boolean;
@@ -66,6 +68,7 @@ interface SchoolSettingsViewProps {
   emailEntries: EmailEntry[];
   materias: MateriaEntry[];
   indisponibilidades: IndisponibilidadeProfessor[];
+  cargaAlvo: CargaAlvoEntry[];
   feriados: FeriadoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;
@@ -121,6 +124,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
   emailEntries,
   materias,
   indisponibilidades,
+  cargaAlvo,
   feriados,
   controle,
   dispatchConfig,
@@ -605,6 +609,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         emails: emailEntries,
         materias,
         indisponibilidades,
+        cargaAlvo,
         feriados,
         controle,
         dispatchConfig,
@@ -618,6 +623,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       emails: emailEntries,
       materias,
       indisponibilidades,
+      cargaAlvo,
       feriados,
       controle,
       dispatchConfig,

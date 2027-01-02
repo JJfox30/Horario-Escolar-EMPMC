@@ -112,6 +112,24 @@ export interface IndisponibilidadeProfessor {
   evitarUltimoHorario?: boolean;
 }
 
+/**
+ * Carga-alvo de uma matéria numa turma, para o Gerador gerar a grade a
+ * partir do cadastro (e não da grade atual): aulas por semana, professor
+ * responsável (rótulo cadastrado, ex.: "CIE KÊNIA"; vazio = ainda sem
+ * professor, sinalizado na validação), pares de aulas geminadas e sala
+ * temática quando houver. Vale só para esta escola.
+ */
+export interface CargaAlvoEntry {
+  id: string;
+  turma: string;
+  /** Sigla da matéria cadastrada (ex.: "MAT"). */
+  sigla: string;
+  professor: string;
+  aulasSemana: number;
+  geminadas: number;
+  sala: string;
+}
+
 export interface EscolaSalva {
   id: string;
   config: EscolaConfig;
@@ -119,6 +137,7 @@ export interface EscolaSalva {
   emails: EmailEntry[];
   materias: MateriaEntry[];
   indisponibilidades: IndisponibilidadeProfessor[];
+  cargaAlvo: CargaAlvoEntry[];
   feriados: FeriadoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;

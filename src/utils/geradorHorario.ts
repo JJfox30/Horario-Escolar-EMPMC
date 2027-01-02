@@ -429,7 +429,13 @@ export interface ResultadoGerador {
   registros: RegistroAula[];
   totalAulas: number;
   alocadas: number;
-  naoAlocadas: { item: number; turma: string; motivo: string }[];
+  naoAlocadas: {
+    item: number;
+    turma: string;
+    motivo: string;
+    /** Rótulo quando a aula nem virou item (ex.: carga-alvo sem professor). */
+    rotulo?: string;
+  }[];
   conflitosRestantes: {
     turma: string;
     rotulo: string;
