@@ -163,7 +163,10 @@ export const CargaAlvoPanel: React.FC<CargaAlvoPanelProps> = ({
   };
 
   return (
-    <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-3">
+    <section
+      id="carga-alvo-panel"
+      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-3 scroll-mt-24"
+    >
       <h3 className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
         <Target className="w-5 h-5 text-blue-600 dark:text-blue-400" />
         Carga-alvo por matéria × turma

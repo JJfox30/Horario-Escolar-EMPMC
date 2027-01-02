@@ -103,6 +103,11 @@ import {
   OpcaoExportarPdf,
 } from './components/ExportarPdfModal';
 import { MateriasView } from './components/MateriasView';
+import { AuditoriaCadastrosPanel } from './components/AuditoriaCadastrosPanel';
+import {
+  AcaoAuditoria,
+  auditarCadastros,
+} from './utils/auditoriaCadastros';
 import { GeradorView } from './components/GeradorView';
 import { HolidaysView } from './components/HolidaysView';
 import { WorkspaceDispatchView } from './components/WorkspaceDispatchView';
@@ -137,7 +142,7 @@ import {
   mesmaCelula,
 } from './utils/trocaAulas';
 
-type TabKey = 'grade' | 'gerador' | 'professores' | 'materias' | 'feriados' | 'workspace' | 'escola';
+type TabKey = 'grade' | 'gerador' | 'professores' | 'materias' | 'auditoria' | 'feriados' | 'workspace' | 'escola';
 
 const STORAGE_KEYS = {
   registros: 'empmc_2026_registros_v1',
@@ -191,6 +196,7 @@ export default function App() {
         urlTab === 'gerador' ||
         urlTab === 'professores' ||
         urlTab === 'materias' ||
+        urlTab === 'auditoria' ||
         urlTab === 'feriados' ||
         urlTab === 'workspace' ||
         urlTab === 'escola'
@@ -622,6 +628,38 @@ export default function App() {
     [registros]
   );
 
+  // Auditoria de cadastros da escola ativa (somente leitura). Sem
+  // cadastro de salas nesta escola, salas não são conferidas.
+  const auditoriaCadastros = useMemo(
+    () =>
+      auditarCadastros({
+        config: escolaConfig,
+        registros,
+        emailEntries,
+        materias,
+        cargaAlvo,
+      }),
+    [escolaConfig, registros, emailEntries, materias, cargaAlvo]
+  );
+  const [buscaProfessorExterna, setBuscaProfessorExterna] = useState<{
+    texto: string;
+    nonce: number;
+  } | null>(null);
+  const [novoProfessorExterno, setNovoProfessorExterno] = useState<{
+    nome: string;
+    sigla?: string;
+    nonce: number;
+  } | null>(null);
+  const [buscaMateriaExterna, setBuscaMateriaExterna] = useState<{
+    texto: string;
+    nonce: number;
+  } | null>(null);
+  const [novaMateriaExterna, setNovaMateriaExterna] = useState<{
+    sigla: string;
+    nome?: string;
+    nonce: number;
+  } | null>(null);
+
   const conflictMap = useMemo(() => {
     const map = new Map<string, ScheduleConflict[]>();
     scheduleConflicts.forEach((conflict) => {
@@ -977,6 +1015,72 @@ export default function App() {
     setOnlyConflicts(false);
     setShowEspeciais(true);
     setSearchQuery('');
+  };
+
+  // Navegação de um item da auditoria até o lugar da correção. Só
+  // navega/pré-preenche: nenhuma correção é feita em silêncio.
+  const handleAcaoAuditoria = (acao: AcaoAuditoria) => {
+    const nonce = Date.now();
+    if (acao.aba === 'grade') {
+      limparFiltros();
+      if (acao.registro) {
+        setSelDias([acao.registro.dia]);
+        setSelHorarios([acao.registro.horario]);
+        setActiveTab('grade');
+        setEditingCell({
+          dia: acao.registro.dia,
+          horario: acao.registro.horario,
+          turma: acao.registro.turma,
+          registro: acao.registro,
+        });
+      } else if (acao.professores?.length) {
+        setSelProfessores(acao.professores);
+        setActiveTab('grade');
+      } else if (acao.turma) {
+        const turmaGrade =
+          dados.turmas.find(
+            (t) => normalizar(t) === normalizar(acao.turma!)
+          ) || acao.turma;
+        setSelTurmas([turmaGrade]);
+        setActiveTab('grade');
+      } else {
+        setActiveTab('grade');
+      }
+      return;
+    }
+    if (acao.aba === 'professores') {
+      if (acao.cadastrarProfessor !== undefined) {
+        setNovoProfessorExterno({
+          nome: acao.cadastrarProfessor,
+          sigla: acao.sigla,
+          nonce,
+        });
+      } else if (acao.buscaProfessor) {
+        setBuscaProfessorExterna({ texto: acao.buscaProfessor, nonce });
+      }
+      setActiveTab('professores');
+      return;
+    }
+    if (acao.aba === 'materias') {
+      if (acao.cadastrarMateriaSigla) {
+        setNovaMateriaExterna({
+          sigla: acao.cadastrarMateriaSigla,
+          nome: acao.cadastrarMateriaNome,
+          nonce,
+        });
+      } else if (acao.buscaMateria) {
+        setBuscaMateriaExterna({ texto: acao.buscaMateria, nonce });
+      }
+      setActiveTab('materias');
+      return;
+    }
+    // Gerador: leva à carga-alvo.
+    setActiveTab('gerador');
+    setTimeout(() => {
+      document
+        .getElementById('carga-alvo-panel')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   };
 
   const handleToggleHoje = () => {
@@ -1418,10 +1522,15 @@ export default function App() {
                 { key: 'gerador', label: 'Gerador' },
                 { key: 'professores', label: 'Professores' },
                 { key: 'materias', label: 'Matérias' },
+                {
+                  key: 'auditoria',
+                  label: 'Auditoria',
+                  badge: auditoriaCadastros.total || undefined,
+                },
                 { key: 'feriados', label: 'Calendário' },
                 { key: 'workspace', label: 'Envios & Agenda' },
                 { key: 'escola', label: 'Escola' },
-              ] as { key: TabKey; label: string }[]
+              ] as { key: TabKey; label: string; badge?: number }[]
             ).map((item) => {
               const active = activeTab === item.key;
               return (
@@ -1429,13 +1538,18 @@ export default function App() {
                   key={item.key}
                   type="button"
                   onClick={() => setActiveTab(item.key)}
-                  className={`py-2 sm:py-5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`py-2 sm:py-5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                     active
                       ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
                       : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {item.label}
+                  {item.badge ? (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
+                      {item.badge}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -2167,6 +2281,8 @@ export default function App() {
                 setSelProfessores([prof]);
                 setActiveTab('grade');
               }}
+              buscaExterna={buscaProfessorExterna}
+              novoProfessorExterno={novoProfessorExterno}
             />
           </div>
         )}
@@ -2180,6 +2296,18 @@ export default function App() {
             onRequestUnlock={() => setPasswordModalOpen(true)}
             onUpdateMaterias={setMaterias}
             onRenameMateria={handleRenameMateria}
+            buscaExterna={buscaMateriaExterna}
+            novaMateriaExterna={novaMateriaExterna}
+          />
+        )}
+
+        {activeTab === 'auditoria' && (
+          <AuditoriaCadastrosPanel
+            key={escolasState.ativaId}
+            resultado={auditoriaCadastros}
+            config={escolaConfig}
+            nomeEscola={escolaTitulo(escolaConfig)}
+            onAcao={handleAcaoAuditoria}
           />
         )}
 
