@@ -110,6 +110,7 @@ import {
 } from './utils/auditoriaCadastros';
 import { GeradorView } from './components/GeradorView';
 import { HolidaysView } from './components/HolidaysView';
+import { ModoQuadroView } from './components/ModoQuadroView';
 import { WorkspaceDispatchView } from './components/WorkspaceDispatchView';
 import { ConfirmModal } from './components/ConfirmModal';
 import { PasswordModal } from './components/PasswordModal';
@@ -142,7 +143,7 @@ import {
   mesmaCelula,
 } from './utils/trocaAulas';
 
-type TabKey = 'grade' | 'gerador' | 'professores' | 'materias' | 'auditoria' | 'feriados' | 'workspace' | 'escola';
+type TabKey = 'grade' | 'quadro' | 'gerador' | 'professores' | 'materias' | 'auditoria' | 'feriados' | 'workspace' | 'escola';
 
 const STORAGE_KEYS = {
   registros: 'empmc_2026_registros_v1',
@@ -193,6 +194,7 @@ export default function App() {
       const urlTab = new URLSearchParams(window.location.search).get('tab');
       if (
         urlTab === 'grade' ||
+        urlTab === 'quadro' ||
         urlTab === 'gerador' ||
         urlTab === 'professores' ||
         urlTab === 'materias' ||
@@ -1519,6 +1521,7 @@ export default function App() {
             {(
               [
                 { key: 'grade', label: 'Grade Horária' },
+                { key: 'quadro', label: 'Modo Quadro' },
                 { key: 'gerador', label: 'Gerador' },
                 { key: 'professores', label: 'Professores' },
                 { key: 'materias', label: 'Matérias' },
@@ -1605,7 +1608,9 @@ export default function App() {
           </div>
         )}
 
-        {/* Top Global Search + Workspace Controls */}
+        {/* Top Global Search + Workspace Controls (fora do Modo Quadro,
+            que é somente leitura para TV) */}
+        {activeTab !== 'quadro' && (
         <div className="mb-5 space-y-2.5 no-print">
           {/* Global Search Bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 sm:px-3.5 py-2.5 flex flex-wrap items-center gap-2.5 shadow-2xs">
@@ -1781,6 +1786,19 @@ export default function App() {
             </div>
           </div>
         </div>
+        )}
+
+        {activeTab === 'quadro' && (
+          <ModoQuadroView
+            key={escolasState.ativaId}
+            config={escolaConfig}
+            registros={registros}
+            feriados={feriados}
+            nomeEscola={escolaTitulo(escolaConfig)}
+            isDark={isDark}
+            onToggleTema={() => setIsDark((prev) => !prev)}
+          />
+        )}
 
         {activeTab === 'grade' && (
           <div className="space-y-5">
