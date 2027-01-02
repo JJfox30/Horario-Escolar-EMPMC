@@ -6,6 +6,7 @@ const INDEX_FALLBACK = `${BASE_PATH}index.html`;
 
 const BYPASS_HOSTS = [
   'brasilapi.com.br',
+  'open-meteo.com',
   'googleapis.com',
   'accounts.google.com',
   'firebaseapp.com',

@@ -48,6 +48,11 @@ import {
   EscolaPacote,
   parseBackupEscolas,
 } from '../utils/escolasStore';
+import {
+  buscarCidades,
+  CidadeEncontrada,
+  CLIMA_LOCAL_PADRAO,
+} from '../utils/climaOpenMeteo';
 import { ConfirmModal } from './ConfirmModal';
 import { HistoricoPanel } from './HistoricoPanel';
 import { MotivoSnapshot, SnapshotEscola } from '../utils/backupHistorico';
@@ -193,6 +198,10 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
   const [importNewName, setImportNewName] = useState('Horário importado');
   const [importNewYear, setImportNewYear] = useState(config.anoLetivo);
   const [confirmApplyImport, setConfirmApplyImport] = useState(false);
+  const [climaBusca, setClimaBusca] = useState('');
+  const [climaResultados, setClimaResultados] = useState<CidadeEncontrada[]>([]);
+  const [climaStatus, setClimaStatus] = useState<string | null>(null);
+  const [climaBuscando, setClimaBuscando] = useState(false);
   const importFileRef = useRef<HTMLInputElement>(null);
   const importCameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1234,6 +1243,104 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
             />
           </label>
         </div>
+      </section>
+
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-3">
+        <h3 className="font-semibold text-slate-900 dark:text-slate-100">
+          Cidade do clima (Modo Quadro)
+        </h3>
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          O Modo Quadro mostra temperatura e previsão desta cidade
+          (Open-Meteo, gratuito). Atual:{' '}
+          <strong>
+            {(draft.climaLocal || CLIMA_LOCAL_PADRAO).cidade}
+          </strong>
+          . Busque outra cidade, toque nela e salve as configurações.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            className={`${inputClass} min-w-52 flex-1`}
+            value={climaBusca}
+            disabled={!canEdit}
+            placeholder="Nome da cidade (ex.: Contagem)"
+            aria-label="Buscar cidade do clima"
+            onChange={(e) => setClimaBusca(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                document
+                  .getElementById('buscar-cidade-clima')
+                  ?.click();
+              }
+            }}
+          />
+          <button
+            id="buscar-cidade-clima"
+            type="button"
+            disabled={!canEdit || climaBuscando}
+            className={smallButtonClass}
+            onClick={async () => {
+              setClimaBuscando(true);
+              setClimaStatus(null);
+              try {
+                const cidades = await buscarCidades(climaBusca);
+                setClimaResultados(cidades);
+                if (!cidades.length) {
+                  setClimaStatus(
+                    'Nenhuma cidade encontrada com esse nome. Confira a grafia e tente de novo.'
+                  );
+                }
+              } catch (erro) {
+                setClimaResultados([]);
+                setClimaStatus(
+                  erro instanceof Error
+                    ? erro.message
+                    : 'Não foi possível buscar a cidade agora.'
+                );
+              } finally {
+                setClimaBuscando(false);
+              }
+            }}
+          >
+            {climaBuscando ? 'Buscando…' : 'Buscar cidade'}
+          </button>
+        </div>
+        {climaResultados.length > 0 && (
+          <ul className="space-y-1.5">
+            {climaResultados.map((cidade, idx) => (
+              <li key={`${cidade.cidade}-${cidade.latitude}-${idx}`}>
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  className="w-full rounded-md border border-slate-200 px-3 py-2 text-left text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800 cursor-pointer"
+                  onClick={() => {
+                    setDraft({
+                      ...draft,
+                      climaLocal: {
+                        cidade: cidade.cidade,
+                        latitude: cidade.latitude,
+                        longitude: cidade.longitude,
+                      },
+                    });
+                    setClimaResultados([]);
+                    setClimaBusca('');
+                    setClimaStatus(
+                      `Cidade do clima: ${cidade.cidade}. Toque em “Salvar configurações” para valer.`
+                    );
+                  }}
+                >
+                  <strong>{cidade.cidade}</strong>
+                  {cidade.detalhe ? ` — ${cidade.detalhe}` : ''}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {climaStatus && (
+          <p className="text-sm text-slate-600 dark:text-slate-300" role="status">
+            {climaStatus}
+          </p>
+        )}
       </section>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-3">

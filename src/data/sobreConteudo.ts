@@ -292,10 +292,11 @@ export const GUIA_SECOES: GuiaSecao[] = [
       {
         titulo: 'Modo Quadro (TV)',
         paraQueServe:
-          'Tela cheia com a grade do dia, relógio e destaque da aula atual — para TV ou tablet na sala dos professores.',
+          'Tela cheia com a grade do dia, relógio, destaque da aula atual e o clima da cidade (temperatura, condição, mínima/máxima e chance de chuva, via Open-Meteo) — para TV ou tablet na sala dos professores.',
         passos: [
           'Abra a aba Modo Quadro no aparelho da TV.',
           'Ele atualiza sozinho e, em feriado ou recesso, mostra o próximo dia letivo.',
+          'A cidade do clima é Belo Horizonte por padrão; para trocar, vá em Escola → Cidade do clima (Modo Quadro), busque a cidade e salve.',
         ],
       },
     ],
@@ -336,6 +337,13 @@ export const GUIA_SECOES: GuiaSecao[] = [
 ];
 
 export const TIMELINE_ATUALIZACOES: AtualizacaoTimeline[] = [
+  {
+    data: '02/01/2027',
+    titulo: 'Clima no Modo Quadro via Open-Meteo',
+    itens: [
+      'O Modo Quadro passou a mostrar temperatura atual, condição do tempo, mínima/máxima do dia e chance de chuva da cidade da escola (Belo Horizonte por padrão, trocável em Escola → Cidade do clima).',
+    ],
+  },
   {
     data: '02/01/2027',
     titulo: 'Feriados automáticos via BrasilAPI',

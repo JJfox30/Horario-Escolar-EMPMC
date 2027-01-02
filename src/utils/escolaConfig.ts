@@ -1,9 +1,11 @@
 import {
+  ClimaLocal,
   DiaConfig,
   EscolaConfig,
   HorarioConfig,
   TurmaConfig,
 } from '../types/schedule';
+import { CLIMA_LOCAL_PADRAO } from './climaOpenMeteo';
 
 export const ESCOLA_CONFIG_STORAGE_KEY = 'horario_escolar_escola_config_v1';
 
@@ -32,6 +34,7 @@ export const DEFAULT_ESCOLA_CONFIG: EscolaConfig = {
     { id: 'horario-8', rotulo: '8°', inicio: '15:00', fim: '15:50' },
     { id: 'horario-9', rotulo: '9°', inicio: '15:50', fim: '16:40' },
   ],
+  climaLocal: { ...CLIMA_LOCAL_PADRAO },
 };
 
 let activeEscolaConfig: EscolaConfig = cloneEscolaConfig(DEFAULT_ESCOLA_CONFIG);
@@ -43,7 +46,29 @@ export function cloneEscolaConfig(config: EscolaConfig): EscolaConfig {
     turmas: config.turmas.map((t) => ({ ...t })),
     dias: config.dias.map((d) => ({ ...d })),
     horarios: config.horarios.map((h) => ({ ...h })),
+    climaLocal: config.climaLocal
+      ? { ...config.climaLocal }
+      : { ...CLIMA_LOCAL_PADRAO },
   };
+}
+
+function sanitizeClimaLocal(value: unknown): ClimaLocal {
+  const raw = asRecord(value);
+  const cidade = cleanText(raw.cidade);
+  const latitude = Number(raw.latitude);
+  const longitude = Number(raw.longitude);
+  if (
+    cidade &&
+    Number.isFinite(latitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    Number.isFinite(longitude) &&
+    longitude >= -180 &&
+    longitude <= 180
+  ) {
+    return { cidade, latitude, longitude };
+  }
+  return { ...CLIMA_LOCAL_PADRAO };
 }
 
 export function setActiveEscolaConfig(config: EscolaConfig): EscolaConfig {
@@ -193,6 +218,7 @@ export function sanitizeEscolaConfig(value: unknown): EscolaConfig {
     horarios: horarios.length
       ? horarios
       : cloneEscolaConfig(fallback).horarios,
+    climaLocal: sanitizeClimaLocal(raw.climaLocal),
   };
 }
 

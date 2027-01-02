@@ -19,12 +19,20 @@ export interface HorarioConfig {
   fim: string; // HH:MM
 }
 
+export interface ClimaLocal {
+  cidade: string;
+  latitude: number;
+  longitude: number;
+}
+
 export interface EscolaConfig {
   nomeEscola: string;
   anoLetivo: number;
   turmas: TurmaConfig[];
   dias: DiaConfig[];
   horarios: HorarioConfig[];
+  /** Cidade do clima do Modo Quadro (Open-Meteo). Ausente = Belo Horizonte. */
+  climaLocal?: ClimaLocal;
 }
 
 export interface RegistroAula {
