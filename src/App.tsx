@@ -82,6 +82,7 @@ import {
 } from './utils/cargaAlvo';
 import { renameMateria } from './utils/materiasCadastro';
 import { mergeCalendarioEscolar2027 } from './utils/calendarioEscolar2027';
+import { aplicarImportacaoFeriados } from './utils/feriadosBrasilApi';
 import { exportGradeToPDF, exportScheduleToPDF } from './utils/pdfExporter';
 import { professoresPdfGrade } from './utils/pdfGrade';
 import {
@@ -2420,6 +2421,7 @@ function AppPrincipal() {
         {activeTab === 'feriados' && (
           <HolidaysView
             feriados={feriados}
+            anoLetivo={escolaConfig.anoLetivo}
             canEdit={isEditUnlocked}
             onRequestUnlock={() => setPasswordModalOpen(true)}
             onAddFeriado={(dataBR, descricao, tipo) =>
@@ -2427,6 +2429,11 @@ function AppPrincipal() {
                 ...prev,
                 { id: `f-${Date.now()}`, dataBR, descricao, tipo },
               ])
+            }
+            onImportFeriados={(selecionados) =>
+              setFeriados((prev) =>
+                aplicarImportacaoFeriados(prev, selecionados)
+              )
             }
             onRemoveFeriado={(id) =>
               setFeriados((prev) => prev.filter((f) => f.id !== id))

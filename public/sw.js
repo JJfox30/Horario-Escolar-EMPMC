@@ -5,6 +5,7 @@ const PRECACHE_URLS = __PRECACHE_URLS__;
 const INDEX_FALLBACK = `${BASE_PATH}index.html`;
 
 const BYPASS_HOSTS = [
+  'brasilapi.com.br',
   'googleapis.com',
   'accounts.google.com',
   'firebaseapp.com',

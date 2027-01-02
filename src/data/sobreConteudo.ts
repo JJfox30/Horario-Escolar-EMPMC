@@ -194,6 +194,17 @@ export const GUIA_SECOES: GuiaSecao[] = [
           'O calendário 2027 da SMED/BH já vem cadastrado, incluindo o aviso dos sábados letivos (datas ainda não divulgadas).',
         ],
       },
+      {
+        titulo: 'Importar feriados nacionais (BrasilAPI)',
+        paraQueServe:
+          'Busca os feriados nacionais do ano na BrasilAPI (gratuita, sem cadastro) e adiciona os que faltam ao calendário da escola.',
+        passos: [
+          'Na aba Calendário, confira o ano (vem o ano letivo da escola ativa; dá para trocar) e toque em “Importar feriados nacionais”.',
+          'Confira a prévia: feriado novo vem marcado; data já cadastrada vem desmarcada e mostra o que já existe nela.',
+          'Se marcar uma data já cadastrada, a descrição do feriado é juntada à existente, sem sobrescrever — ex.: “Recesso escolar · Carnaval”.',
+          'Toque em “Importar selecionados”. Nada é apagado; sem internet ou com a API fora do ar, aparece um aviso e nada muda.',
+        ],
+      },
     ],
   },
   {
@@ -325,6 +336,13 @@ export const GUIA_SECOES: GuiaSecao[] = [
 ];
 
 export const TIMELINE_ATUALIZACOES: AtualizacaoTimeline[] = [
+  {
+    data: '02/01/2027',
+    titulo: 'Feriados automáticos via BrasilAPI',
+    itens: [
+      'Na aba Calendário, “Importar feriados nacionais” busca os feriados do ano na BrasilAPI, mostra prévia com o que já existe e importa só os selecionados, sem duplicar nem apagar.',
+    ],
+  },
   {
     data: '02/01/2027',
     titulo: 'Gerador, conflitos, troca assistida e 10 melhorias',
