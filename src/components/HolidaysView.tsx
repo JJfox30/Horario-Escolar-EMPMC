@@ -1,12 +1,27 @@
-import React, { useState } from 'react';
-import { CalendarOff, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  CalendarOff,
+  Download,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import { FeriadoItem } from '../types/schedule';
 import { parseDataBR } from '../utils/scheduleParser';
 import { isDataSemAula } from '../utils/calendarioEscolar2027';
+import {
+  buscarFeriadosNacionais,
+  FeriadoNacional,
+  ItemPreviaFeriados,
+  montarPreviaFeriados,
+} from '../utils/feriadosBrasilApi';
 import { ConfirmModal } from './ConfirmModal';
 
 interface HolidaysViewProps {
   feriados: FeriadoItem[];
+  /** Ano letivo da escola ativa: ano padrão da importação de feriados. */
+  anoLetivo: number;
   canEdit: boolean;
   onRequestUnlock: () => void;
   onAddFeriado: (
@@ -14,15 +29,18 @@ interface HolidaysViewProps {
     descricao: string,
     tipo: NonNullable<FeriadoItem['tipo']>
   ) => void;
+  onImportFeriados: (selecionados: FeriadoNacional[]) => void;
   onRemoveFeriado: (id: string) => void;
   onRestoreDefaults: () => void;
 }
 
 export const HolidaysView: React.FC<HolidaysViewProps> = ({
   feriados,
+  anoLetivo,
   canEdit,
   onRequestUnlock,
   onAddFeriado,
+  onImportFeriados,
   onRemoveFeriado,
   onRestoreDefaults,
 }) => {
@@ -32,6 +50,90 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
     useState<NonNullable<FeriadoItem['tipo']>>('recesso');
   const [error, setError] = useState('');
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const [anoImportacao, setAnoImportacao] = useState(anoLetivo);
+  const [buscandoFeriados, setBuscandoFeriados] = useState(false);
+  const [previaFeriados, setPreviaFeriados] =
+    useState<ItemPreviaFeriados[] | null>(null);
+  const [selecionadosImportacao, setSelecionadosImportacao] =
+    useState<Set<string>>(new Set());
+  const [erroImportacao, setErroImportacao] = useState('');
+  const [sucessoImportacao, setSucessoImportacao] = useState('');
+
+  useEffect(() => {
+    setAnoImportacao(anoLetivo);
+    setPreviaFeriados(null);
+    setErroImportacao('');
+    setSucessoImportacao('');
+  }, [anoLetivo]);
+
+  const handleBuscarFeriados = async () => {
+    if (!canEdit) {
+      onRequestUnlock();
+      return;
+    }
+    setErroImportacao('');
+    setSucessoImportacao('');
+    setPreviaFeriados(null);
+    setBuscandoFeriados(true);
+    try {
+      const encontrados = await buscarFeriadosNacionais(anoImportacao);
+      if (encontrados.length === 0) {
+        setErroImportacao(
+          `A BrasilAPI não retornou feriados nacionais para ${anoImportacao}. Nada foi alterado.`
+        );
+        return;
+      }
+      const previa = montarPreviaFeriados(feriados, encontrados);
+      setPreviaFeriados(previa);
+      setSelecionadosImportacao(
+        new Set(
+          previa
+            .filter((item) => item.selecionadoPadrao)
+            .map((item) => item.feriado.dataBR)
+        )
+      );
+    } catch (err) {
+      setErroImportacao(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível buscar os feriados. Nada foi alterado.'
+      );
+    } finally {
+      setBuscandoFeriados(false);
+    }
+  };
+
+  const toggleSelecionadoImportacao = (dataBR: string) => {
+    setSelecionadosImportacao((prev) => {
+      const next = new Set(prev);
+      if (next.has(dataBR)) next.delete(dataBR);
+      else next.add(dataBR);
+      return next;
+    });
+  };
+
+  const handleImportarFeriados = () => {
+    if (!previaFeriados) return;
+    const selecionados = previaFeriados
+      .filter((item) => selecionadosImportacao.has(item.feriado.dataBR))
+      .map((item) => item.feriado);
+    if (selecionados.length === 0) return;
+    const novos = previaFeriados.filter(
+      (item) =>
+        item.situacao === 'novo' &&
+        selecionadosImportacao.has(item.feriado.dataBR)
+    ).length;
+    const mesclados = selecionados.length - novos;
+    onImportFeriados(selecionados);
+    setPreviaFeriados(null);
+    setSelecionadosImportacao(new Set());
+    setSucessoImportacao(
+      `Importação concluída: ${novos} feriado(s) novo(s) adicionado(s)` +
+        (mesclados > 0
+          ? ` e ${mesclados} descrição(ões) mesclada(s) em data(s) já cadastrada(s).`
+          : '.')
+    );
+  };
 
   const sorted = [...feriados].sort((a, b) => {
     const da = parseDataBR(a.dataBR)?.getTime() || 0;
@@ -94,6 +196,157 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
         orientação prevê 7 sábados letivos (3 para assembleias), mas ainda
         não informa as datas; quando a escola divulgar, cadastre cada sábado
         aqui e na grade.
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-end gap-3 sm:gap-4">
+          <div className="w-full sm:flex-1 sm:min-w-[240px]">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Feriados nacionais automáticos
+            </h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              Busca os feriados nacionais do ano na BrasilAPI (gratuita, sem
+              cadastro). Você confere a prévia antes: só entra o que estiver
+              marcado, sem duplicar e sem apagar nada.
+            </p>
+          </div>
+          <div>
+            <label
+              htmlFor="feriados-ano"
+              className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+            >
+              Ano
+            </label>
+            <input
+              id="feriados-ano"
+              type="number"
+              min={2000}
+              max={2100}
+              value={anoImportacao}
+              onChange={(e) => setAnoImportacao(Number(e.target.value))}
+              disabled={buscandoFeriados}
+              className="w-28 px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md font-mono tabular-nums focus:outline-none focus:border-blue-600 disabled:opacity-60"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleBuscarFeriados}
+            disabled={buscandoFeriados}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+          >
+            {buscandoFeriados ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            {buscandoFeriados
+              ? 'Buscando feriados…'
+              : canEdit
+                ? 'Importar feriados nacionais'
+                : 'Desbloquear para importar'}
+          </button>
+        </div>
+
+        <div aria-live="polite" className="space-y-3">
+          {erroImportacao && (
+            <p className="text-sm font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-md px-3 py-2">
+              {erroImportacao}
+            </p>
+          )}
+          {sucessoImportacao && (
+            <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-md px-3 py-2">
+              {sucessoImportacao}
+            </p>
+          )}
+        </div>
+
+        {previaFeriados && (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600 dark:text-slate-300 tabular-nums">
+              Prévia de {anoImportacao}: {previaFeriados.length} feriado(s)
+              encontrado(s) ·{' '}
+              {previaFeriados.filter((i) => i.situacao === 'novo').length}{' '}
+              novo(s) ·{' '}
+              {
+                previaFeriados.filter((i) => i.situacao !== 'novo').length
+              }{' '}
+              já em data cadastrada. Data já cadastrada vem desmarcada; se
+              marcar, a descrição do feriado é juntada à existente, sem
+              sobrescrever.
+            </p>
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
+              {previaFeriados.map((item) => {
+                const marcado = selecionadosImportacao.has(
+                  item.feriado.dataBR
+                );
+                return (
+                  <li
+                    key={item.feriado.dataBR}
+                    className="flex items-start gap-3 px-3.5 py-2.5 bg-white dark:bg-slate-900"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={marcado}
+                      onChange={() =>
+                        toggleSelecionadoImportacao(item.feriado.dataBR)
+                      }
+                      aria-label={`Importar ${item.feriado.nome} em ${item.feriado.dataBR}`}
+                      className="mt-1 w-4 h-4 accent-blue-600 cursor-pointer shrink-0"
+                    />
+                    <span className="font-mono tabular-nums text-sm font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      {item.feriado.dataBR}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm text-slate-800 dark:text-slate-200">
+                        {item.feriado.nome}
+                      </span>
+                      {item.existente && (
+                        <span className="block text-xs text-slate-500 dark:text-slate-400">
+                          Já cadastrado nesta data: {item.existente.descricao}
+                          {item.existente.tipo
+                            ? ` (${item.existente.tipo})`
+                            : ''}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${
+                        item.situacao === 'novo'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                          : item.situacao === 'ja-cadastrado'
+                            ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {item.situacao === 'novo'
+                        ? 'Novo'
+                        : item.situacao === 'ja-cadastrado'
+                          ? 'Já cadastrado'
+                          : 'Mesma data'}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={handleImportarFeriados}
+                disabled={selecionadosImportacao.size === 0}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                Importar selecionados ({selecionadosImportacao.size})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviaFeriados(null)}
+                className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {canEdit && (
