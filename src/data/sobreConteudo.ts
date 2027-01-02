@@ -286,13 +286,13 @@ export const GUIA_SECOES: GuiaSecao[] = [
     resumo: 'PDF da grade, link somente leitura e Modo Quadro para TV.',
     itens: [
       {
-        titulo: 'Imprimir grade e calendário (uma página, paisagem)',
+        titulo: 'Imprimir grade e calendário (uma página preenchida)',
         paraQueServe:
-          'O ícone de impressora da linha superior imprime o quadro de horários inteiro numa única página A4 em modo paisagem, com escola, turmas e data. Na aba Calendário, o botão Imprimir gera o mês exibido numa página paisagem com as etiquetas dos compromissos e a legenda de cores; dá para imprimir 3, 6 ou 12 meses de uma vez, um mês por página.',
+          'O ícone de impressora da linha superior imprime o quadro de horários inteiro numa única página A4, preenchendo a folha toda — em paisagem ou em retrato, se o celular imprimir assim. Na aba Calendário, o botão Imprimir gera o mês exibido numa página preenchida, com as etiquetas dos compromissos ocupando a célula do dia e a legenda de cores; dá para imprimir 3, 6 ou 12 meses de uma vez, um mês por página. Toda folha impressa leva a marca d’água e o crédito “Criado por Jordan Felipe” no rodapé.',
         passos: [
           'Grade: toque no ícone de impressora no topo. Se houver filtros ativos, imprime a grade filtrada da tela.',
           'Calendário: abra a aba Calendário, escolha quantos meses a partir do mês exibido e toque em Imprimir.',
-          'Na janela de impressão, confira A4 e paisagem; as cores das etiquetas e da legenda saem fiéis.',
+          'Na janela de impressão, confira o A4; paisagem é o ideal, mas em retrato a folha também preenche a página inteira, sem sobrar metade em branco.',
         ],
       },
       {
@@ -360,6 +360,16 @@ export const GUIA_SECOES: GuiaSecao[] = [
 ];
 
 export const TIMELINE_ATUALIZACOES: AtualizacaoTimeline[] = [
+  {
+    data: '02/01/2027',
+    titulo: 'Impressão que preenche a página (paisagem e retrato)',
+    itens: [
+      'A folha impressa da grade e do calendário agora preenche a página inteira também em retrato — quando o celular ignora o paisagem, não sobra mais metade da folha em branco nem conteúdo miúdo no topo.',
+      'Células preenchidas: fundo e zebra por dia na grade, professor e sala empilhados quando cabem, célula livre com hachura discreta; no calendário, a etiqueta ocupa a célula do dia e o dia ganha o tom do feriado, recesso ou compromisso.',
+      'Cabeçalho azul-marinho/dourado, legenda do calendário maior e fonte dimensionada pelo espaço real da página (grade pequena sai grande; grade cheia continua numa página).',
+      'Marca d’água diagonal discreta e crédito “Criado por Jordan Felipe” no rodapé de toda folha impressa.',
+    ],
+  },
   {
     data: '02/01/2027',
     titulo: 'Impressão em uma página paisagem: grade e calendário',

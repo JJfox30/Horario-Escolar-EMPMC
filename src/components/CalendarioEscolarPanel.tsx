@@ -646,7 +646,7 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
               )
             }
             className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-blue-600 rounded-md hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer"
-            title="Imprimir calendário: um mês por página, paisagem, com legenda"
+            title="Imprimir calendário: um mês por página preenchida, com legenda"
           >
             <Printer className="w-4 h-4" aria-hidden />
             Imprimir

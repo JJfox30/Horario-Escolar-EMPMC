@@ -1,38 +1,59 @@
 /**
- * Lógica pura da impressão em uma página A4 paisagem.
+ * Lógica pura da impressão da grade e do calendário.
  *
- * A folha impressa é uma visão dedicada (não é a tela do app): a grade e o
- * calendário são desenhados para caber inteiros em UMA página A4 em modo
- * paisagem (297 × 210 mm), com margens de 8 mm. Aqui ficam só as contas de
- * tamanho — fonte e altura de linha — para a grade nunca cortar coluna nem
- * linha, mesmo com muitos dias/horários/turmas.
+ * A folha impressa é uma visão dedicada (não é a tela do app) desenhada
+ * para PREENCHER a página inteira em uma folha só — em paisagem (o pedido
+ * via `@page`) e também em retrato, porque o Chrome do Android pode ignorar
+ * a orientação pedida e imprimir em retrato mesmo assim. Por isso nada aqui
+ * fixa altura em mm de paisagem: a folha usa altura flexível (100% da área
+ * útil) e as linhas da tabela esticam proporcionalmente; a fonte é
+ * dimensionada no CSS por unidades de container (cqw/cqh), ou seja, pelo
+ * espaço real da página que o navegador entregou.
+ *
+ * Aqui ficam só as contas que o React precisa saber antes de desenhar:
+ * quantas linhas a grade tem, se a célula cabe em duas linhas
+ * (professor + sala empilhados) e uma fonte de reserva (fallback) para
+ * navegadores sem unidades de container.
  */
 
-/** Área útil da página A4 paisagem com margem de 8 mm, em mm. */
-export const PAGINA_LARGURA_MM = 297 - 16;
-export const PAGINA_ALTURA_MM = 210 - 16;
+/** Crédito impresso na marca d'água e no rodapé de toda folha. */
+export const CREDITO_IMPRESSAO = 'Criado por Jordan Felipe';
 
-/** Altura reservada ao cabeçalho da folha da grade (título + subtítulo). */
-const CABECALHO_GRADE_MM = 18;
-/** Colunas fixas da grade impressa: dia + aula/horário. */
-const COLUNAS_FIXAS_MM = 30;
+/**
+ * A partir de quantas linhas de aula a célula da grade vira uma linha só
+ * (professor e sala lado a lado, com reticências). Até esse limite — ex.:
+ * EMTC com 5 dias × 5 aulas = 25 linhas — professor e sala empilham em
+ * duas linhas e preenchem a célula. Acima — ex.: EMPMC com 5 × 9 = 45 —
+ * uma linha só mantém a fonte legível numa página.
+ */
+export const LIMITE_LINHAS_DUAS_LINHAS = 30;
 
 export interface DimensoesGradeImpressa {
   /** Linhas de aula (dias × horários), sem o cabeçalho da tabela. */
   linhas: number;
-  /** Altura de cada linha da tabela, em mm. */
-  alturaLinhaMm: number;
-  /** Fonte das células, em pt. */
+  /** true quando a célula empilha professor (linha 1) e sala (linha 2). */
+  duasLinhas: boolean;
+  /**
+   * Fonte de reserva das células, em pt, estimada para A4 paisagem.
+   * O tamanho final vem do CSS (cqw/cqh) e se adapta à orientação real.
+   */
   fontePt: number;
   /** true quando a fonte precisou ficar pequena para caber numa página. */
   fontePequena: boolean;
 }
 
+/** Altura útil de referência do A4 paisagem com margem de 8 mm, em mm. */
+const ALTURA_REFERENCIA_MM = 210 - 16;
+/** Largura útil de referência do A4 paisagem com margem de 8 mm, em mm. */
+const LARGURA_REFERENCIA_MM = 297 - 16;
+const MM_PARA_PT = 72 / 25.4;
+
 /**
- * Calcula fonte e altura de linha para a grade inteira caber numa página.
- * A fonte encolhe conforme o número de linhas e de turmas, com piso de
- * 5,2 pt (ainda legível impresso); abaixo de 6,5 pt sinaliza fontePequena
- * para a folha avisar e sugerir o PDF por turma.
+ * Calcula o layout da grade impressa. A fonte de reserva espelha a fórmula
+ * do CSS (`.print-grade-table`): limitada pela altura disponível por linha
+ * e pela largura disponível por turma, entre 5,4 pt e 11,5 pt. Abaixo de
+ * 6,5 pt sinaliza fontePequena para a folha avisar e sugerir o PDF por
+ * turma.
  */
 export function dimensoesGradeImpressa(
   dias: number,
@@ -40,20 +61,21 @@ export function dimensoesGradeImpressa(
   turmas: number
 ): DimensoesGradeImpressa {
   const linhas = Math.max(1, dias) * Math.max(1, horarios);
-  const alturaUtil = PAGINA_ALTURA_MM - CABECALHO_GRADE_MM;
-  // +1: linha de cabeçalho da tabela (nomes das turmas).
-  const alturaLinhaMm = alturaUtil / (linhas + 1);
-  const larguraColunaMm =
-    (PAGINA_LARGURA_MM - COLUNAS_FIXAS_MM) / Math.max(1, turmas);
-  const fontePorAltura = alturaLinhaMm * 1.55;
-  const fontePorLargura = larguraColunaMm * 0.42;
+  const duasLinhas = linhas <= LIMITE_LINHAS_DUAS_LINHAS;
+  // Fator de altura do CSS: célula de duas linhas pede fonte menor para as
+  // duas linhas caberem na altura da linha da tabela.
+  const fatorAltura = duasLinhas ? 38 : 58;
+  const fontePorAlturaMm =
+    ((fatorAltura / 100) * ALTURA_REFERENCIA_MM) / (linhas + 1);
+  const fontePorLarguraMm =
+    ((11 / 100) * LARGURA_REFERENCIA_MM) / Math.max(1, turmas);
   const fontePt = Math.min(
-    9,
-    Math.max(5.2, Math.min(fontePorAltura, fontePorLargura))
+    11.5,
+    Math.max(5.4, Math.min(fontePorAlturaMm, fontePorLarguraMm) * MM_PARA_PT)
   );
   return {
     linhas,
-    alturaLinhaMm,
+    duasLinhas,
     fontePt: Math.round(fontePt * 10) / 10,
     fontePequena: fontePt < 6.5,
   };
@@ -82,14 +104,12 @@ export function mesesParaImprimir(
 }
 
 /**
- * Altura de cada semana do calendário impresso, em mm, para o mês inteiro
- * (cabeçalho + dias da semana + semanas + legenda) caber numa página.
+ * Altura de cada semana do calendário impresso, em % da tabela, para as
+ * semanas dividirem igualmente a altura que sobrar na página (retrato ou
+ * paisagem), sem sobrar metade da folha em branco. O cabeçalho dos dias da
+ * semana fica com o restante.
  */
-export function alturaSemanaCalendarioMm(semanas: number): number {
-  const cabecalhoMm = 18;
-  const diasSemanaMm = 6;
-  const legendaMm = 12;
-  const alturaUtil =
-    PAGINA_ALTURA_MM - cabecalhoMm - diasSemanaMm - legendaMm;
-  return alturaUtil / Math.max(1, semanas);
+export function alturaSemanaCalendarioPct(semanas: number): number {
+  const cabecalhoPct = 6;
+  return (100 - cabecalhoPct) / Math.max(1, semanas);
 }
