@@ -55,16 +55,29 @@
   padding-right: env(safe-area-inset-right);
 }
 
+/* Folhas de impressão dedicadas (grade e calendário): ocultas na tela,
+   desenhadas para uma página A4 paisagem cada uma. */
+.print-sheet {
+  display: none;
+}
+
 @media print {
   @page {
-    size: landscape;
-    margin: 10mm;
+    size: A4 landscape;
+    margin: 8mm;
   }
 
+  html,
   body {
     background: #ffffff !important;
     color: #000000 !important;
-    font-size: 11px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Na impressão sai só a folha dedicada: nada da tela do app. */
+  .app-shell {
+    display: none !important;
   }
 
   .no-print {
@@ -73,6 +86,28 @@
 
   .print-only {
     display: block !important;
+  }
+
+  .print-sheet {
+    display: block;
+    /* Área útil do A4 paisagem com margem de 8 mm: 281 × 194 mm.
+       193 mm evita vazar para uma segunda página em branco. */
+    height: 193mm;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-sheet-last {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-sheet * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .print-table-wrapper {

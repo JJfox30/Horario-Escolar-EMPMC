@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Pencil,
   Plus,
+  Printer,
   Trash2,
   TriangleAlert,
   X,
@@ -39,6 +40,7 @@ import {
   validarCompromisso,
 } from '../utils/compromissos';
 import { ConfirmModal } from './ConfirmModal';
+import { MesReferencia, mesesParaImprimir } from '../utils/impressao';
 
 interface CalendarioEscolarPanelProps {
   feriados: FeriadoItem[];
@@ -49,6 +51,7 @@ interface CalendarioEscolarPanelProps {
   canEdit: boolean;
   onRequestUnlock: () => void;
   onUpdateCompromissos: (compromissos: CompromissoItem[]) => void;
+  onImprimirCalendario: (meses: MesReferencia[]) => void;
 }
 
 const CORES_COMPROMISSO: Record<TipoCompromisso, string> = {
@@ -185,6 +188,7 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
   canEdit,
   onRequestUnlock,
   onUpdateCompromissos,
+  onImprimirCalendario,
 }) => {
   const hoje = useMemo(() => new Date(), []);
   const [mesRef, setMesRef] = useState({
@@ -200,6 +204,7 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
   const [excluir, setExcluir] = useState<CompromissoItem | null>(null);
   const [filtroTipo, setFiltroTipo] = useState('');
   const [filtroTurma, setFiltroTurma] = useState('');
+  const [mesesImpressao, setMesesImpressao] = useState(1);
 
   const mes = useMemo(
     () => montarMesCalendario(mesRef.ano, mesRef.mes, feriados, compromissos, hoje),
@@ -612,6 +617,39 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
           </button>
           <button type="button" onClick={irParaHoje} className={botaoSecundario}>
             Hoje
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="calendario-meses-impressao"
+            className="text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+          >
+            Imprimir
+          </label>
+          <select
+            id="calendario-meses-impressao"
+            value={mesesImpressao}
+            onChange={(e) => setMesesImpressao(Number(e.target.value))}
+            className="px-2 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:border-blue-600 cursor-pointer"
+            aria-label="Quantidade de meses para imprimir, a partir do mês exibido"
+          >
+            <option value={1}>este mês</option>
+            <option value={3}>3 meses</option>
+            <option value={6}>6 meses</option>
+            <option value={12}>12 meses</option>
+          </select>
+          <button
+            type="button"
+            onClick={() =>
+              onImprimirCalendario(
+                mesesParaImprimir(mesRef.ano, mesRef.mes, mesesImpressao)
+              )
+            }
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-blue-600 rounded-md hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer"
+            title="Imprimir calendário: um mês por página, paisagem, com legenda"
+          >
+            <Printer className="w-4 h-4" aria-hidden />
+            Imprimir
           </button>
         </div>
       </div>
