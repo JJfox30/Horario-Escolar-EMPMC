@@ -119,6 +119,7 @@ import {
   SnapshotLeitura,
 } from './utils/linkSomenteLeitura';
 import { WorkspaceDispatchView } from './components/WorkspaceDispatchView';
+import { SobreView } from './components/SobreView';
 import { ConfirmModal } from './components/ConfirmModal';
 import { PasswordModal } from './components/PasswordModal';
 import { ProfessorWorkloadModal } from './components/ProfessorWorkloadModal';
@@ -150,7 +151,7 @@ import {
   mesmaCelula,
 } from './utils/trocaAulas';
 
-type TabKey = 'grade' | 'quadro' | 'gerador' | 'professores' | 'materias' | 'auditoria' | 'feriados' | 'workspace' | 'escola';
+type TabKey = 'grade' | 'quadro' | 'gerador' | 'professores' | 'materias' | 'auditoria' | 'feriados' | 'workspace' | 'escola' | 'sobre';
 
 const STORAGE_KEYS = {
   registros: 'empmc_2026_registros_v1',
@@ -279,7 +280,8 @@ function AppPrincipal() {
         urlTab === 'auditoria' ||
         urlTab === 'feriados' ||
         urlTab === 'workspace' ||
-        urlTab === 'escola'
+        urlTab === 'escola' ||
+        urlTab === 'sobre'
       ) {
         return urlTab;
       }
@@ -1611,6 +1613,7 @@ function AppPrincipal() {
                 { key: 'feriados', label: 'Calendário' },
                 { key: 'workspace', label: 'Envios & Agenda' },
                 { key: 'escola', label: 'Escola' },
+                { key: 'sobre', label: 'Sobre' },
               ] as { key: TabKey; label: string; badge?: number }[]
             ).map((item) => {
               const active = activeTab === item.key;
@@ -2637,6 +2640,7 @@ function AppPrincipal() {
             onDeleteSnapshot={handleDeleteSnapshot}
           />
         )}
+        {activeTab === 'sobre' && <SobreView />}
       </main>
 
       <CellEditModal
