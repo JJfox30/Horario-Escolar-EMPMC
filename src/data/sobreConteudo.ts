@@ -199,10 +199,10 @@ export const GUIA_SECOES: GuiaSecao[] = [
         paraQueServe:
           'Mostra o mês inteiro com feriados, recessos, marcos e compromissos da escola (reunião, avaliação, conselho de classe, entrega, evento). Compromisso não cancela aula: ele só aparece no calendário e no Modo Quadro.',
         passos: [
-          'Navegue pelos meses com as setas ou volte para “Hoje”; toque num dia para ver o detalhe dele.',
-          'Com a edição desbloqueada, toque em “Adicionar compromisso” e informe título, tipo, data e, se quiser, horário, turma, professor e observação. Sem horário, vale o dia inteiro.',
+          'Navegue pelos meses com as setas ou volte para “Hoje”; toque num dia para abrir a janela dele, com feriados, recessos e compromissos do dia.',
+          'Na janela do dia, com a edição desbloqueada, toque em “Adicionar compromisso” e informe título, tipo, data e, se quiser, horário, turma, professor e observação. Sem horário, vale o dia inteiro. Com a edição bloqueada, a janela é só de visualização.',
           'Se a turma ou o professor tiver aula naquele horário, o app avisa — mas deixa salvar mesmo assim.',
-          'Edite ou exclua pela lista de compromissos, que tem filtro por tipo e por turma.',
+          'Edite ou exclua na janela do dia ou pela lista de compromissos, que tem filtro por tipo e por turma.',
           'Os compromissos de hoje e o próximo aparecem no Modo Quadro.',
         ],
       },
@@ -349,6 +349,14 @@ export const GUIA_SECOES: GuiaSecao[] = [
 ];
 
 export const TIMELINE_ATUALIZACOES: AtualizacaoTimeline[] = [
+  {
+    data: '02/01/2027',
+    titulo: 'Ajuste de interface: imprimir e janela do dia',
+    itens: [
+      'O botão de imprimir da linha superior virou só o ícone de impressora, liberando espaço na tela.',
+      'Tocar num dia do calendário abre uma janela com feriados, recessos e compromissos do dia, para visualizar, adicionar, editar e excluir sem sair do mês.',
+    ],
+  },
   {
     data: '02/01/2027',
     titulo: 'Compromissos e calendário escolar',

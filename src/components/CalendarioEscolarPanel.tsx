@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarPlus,
   ChevronLeft,
@@ -130,7 +130,10 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
     mes: hoje.getMonth(),
   });
   const [diaSelecionado, setDiaSelecionado] = useState(dataBRDeData(hoje));
+  const [diaAberto, setDiaAberto] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
+  const [formNoModal, setFormNoModal] = useState(false);
+  const fecharDiaRef = useRef<HTMLButtonElement>(null);
   const [erroForm, setErroForm] = useState('');
   const [excluir, setExcluir] = useState<CompromissoItem | null>(null);
   const [filtroTipo, setFiltroTipo] = useState('');
@@ -176,21 +179,23 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, config, registros]);
 
-  const abrirNovo = (dataBR: string) => {
+  const abrirNovo = (dataBR: string, noModal = false) => {
     if (!canEdit) {
       onRequestUnlock();
       return;
     }
     setErroForm('');
+    setFormNoModal(noModal);
     setForm(formVazio(dataBR));
   };
 
-  const abrirEdicao = (c: CompromissoItem) => {
+  const abrirEdicao = (c: CompromissoItem, noModal = false) => {
     if (!canEdit) {
       onRequestUnlock();
       return;
     }
     setErroForm('');
+    setFormNoModal(noModal);
     setForm({
       id: c.id,
       titulo: c.titulo,
@@ -222,7 +227,33 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
     const [, m, a] = input.dataBR.split('/').map(Number);
     setMesRef({ ano: a, mes: m - 1 });
     setForm(null);
+    // Salvando a partir da janela do dia, volta para a lista daquele dia.
+    if (formNoModal) setDiaAberto(true);
   };
+
+  const cancelarForm = () => {
+    setForm(null);
+    setErroForm('');
+  };
+
+  const fecharDia = () => {
+    setDiaAberto(false);
+    cancelarForm();
+  };
+
+  useEffect(() => {
+    if (!diaAberto) return;
+    fecharDiaRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (excluir) setExcluir(null);
+      else if (form && formNoModal) cancelarForm();
+      else fecharDia();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diaAberto, excluir, form, formNoModal]);
 
   const irParaHoje = () => {
     setMesRef({ ano: hoje.getFullYear(), mes: hoje.getMonth() });
@@ -238,7 +269,11 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
       })
     : diaSelecionado;
 
-  const itemCompromisso = (c: CompromissoItem, mostrarData: boolean) => (
+  const itemCompromisso = (
+    c: CompromissoItem,
+    mostrarData: boolean,
+    noModal = false
+  ) => (
     <li
       key={c.id}
       className="flex items-start gap-3 px-3.5 py-2.5 bg-white dark:bg-slate-900"
@@ -268,16 +303,21 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
       >
         {rotuloTipoCompromisso(c.tipo)}
       </span>
-      {canEdit && (
-        <span className="flex shrink-0">
-          <button
-            type="button"
-            onClick={() => abrirEdicao(c)}
-            className="inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded transition-colors cursor-pointer"
-            aria-label={`Editar ${c.titulo}`}
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
+      <span className="flex shrink-0">
+        <button
+          type="button"
+          onClick={() => abrirEdicao(c, noModal)}
+          className="inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded transition-colors cursor-pointer"
+          aria-label={
+            canEdit
+              ? `Editar ${c.titulo}`
+              : `Editar ${c.titulo} (desbloquear edição)`
+          }
+          title={canEdit ? 'Editar' : 'Desbloquear edição para editar'}
+        >
+          <Pencil className="w-4 h-4" />
+        </button>
+        {canEdit && (
           <button
             type="button"
             onClick={() => setExcluir(c)}
@@ -286,207 +326,12 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
           >
             <Trash2 className="w-4 h-4" />
           </button>
-        </span>
-      )}
+        )}
+      </span>
     </li>
   );
 
-  return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Calendário escolar
-          </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Feriados, recessos e compromissos (reuniões, avaliações, conselhos)
-            num mês só. Compromisso não cancela aula.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMesRef((p) => mesVizinho(p.ano, p.mes, -1))}
-            className={botaoSecundario}
-            aria-label="Mês anterior"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="min-w-[150px] text-center text-sm font-semibold capitalize text-slate-900 dark:text-slate-100">
-            {mes.titulo}
-          </span>
-          <button
-            type="button"
-            onClick={() => setMesRef((p) => mesVizinho(p.ano, p.mes, 1))}
-            className={botaoSecundario}
-            aria-label="Próximo mês"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          <button type="button" onClick={irParaHoje} className={botaoSecundario}>
-            Hoje
-          </button>
-        </div>
-      </div>
-
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] border-collapse" aria-label={`Calendário de ${mes.titulo}`}>
-          <thead>
-            <tr>
-              {['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((d) => (
-                <th
-                  key={d}
-                  className="px-1 py-1.5 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400"
-                >
-                  {d}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {mes.semanas.map((semana, i) => (
-              <tr key={i}>
-                {semana.map((celula) => {
-                  const selecionado = celula.dataBR === diaSelecionado;
-                  const total = celula.feriados.length + celula.compromissos.length;
-                  return (
-                    <td key={celula.dataBR} className="p-0.5 align-top">
-                      <button
-                        type="button"
-                        onClick={() => setDiaSelecionado(celula.dataBR)}
-                        aria-pressed={selecionado}
-                        aria-label={`${celula.dataBR}${total ? `, ${total} item(ns)` : ''}`}
-                        className={`w-full min-h-[64px] sm:min-h-[84px] rounded-md border px-1.5 py-1 text-left align-top transition-colors cursor-pointer ${
-                          selecionado
-                            ? 'border-blue-600 ring-2 ring-blue-600/40 bg-blue-50 dark:bg-blue-950/50'
-                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                        } ${celula.mesAtual ? '' : 'opacity-40'}`}
-                      >
-                        <span
-                          className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-sm font-semibold tabular-nums ${
-                            celula.hoje
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-800 dark:text-slate-200'
-                          }`}
-                        >
-                          {celula.dia}
-                        </span>
-                        <span className="mt-1 flex flex-wrap gap-1">
-                          {celula.feriados.map((f) => (
-                            <span
-                              key={f.id}
-                              title={`${rotuloFeriado(f)}: ${f.descricao}`}
-                              className={`w-2 h-2 rounded-full ${corFeriado(f)}`}
-                            />
-                          ))}
-                          {celula.compromissos.map((c) => (
-                            <span
-                              key={c.id}
-                              title={`${rotuloTipoCompromisso(c.tipo)}: ${c.titulo}`}
-                              className={`w-2 h-2 rounded-full ${CORES_COMPROMISSO[c.tipo]}`}
-                            />
-                          ))}
-                        </span>
-                        <span className="mt-1 hidden sm:block space-y-0.5">
-                          {celula.feriados.slice(0, 1).map((f) => (
-                            <span
-                              key={f.id}
-                              className="block truncate text-[11px] leading-tight text-slate-600 dark:text-slate-300"
-                            >
-                              {f.descricao}
-                            </span>
-                          ))}
-                          {celula.compromissos.slice(0, 2).map((c) => (
-                            <span
-                              key={c.id}
-                              className="block truncate text-[11px] leading-tight font-medium text-slate-800 dark:text-slate-200"
-                            >
-                              {c.inicio ? `${c.inicio} ` : ''}
-                              {c.titulo}
-                            </span>
-                          ))}
-                          {total > 3 && (
-                            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                              +{total - 3} mais
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300" aria-label="Legenda">
-        {[
-          ['bg-red-500', 'Feriado'],
-          ['bg-orange-500', 'Recesso'],
-          ['bg-blue-500', 'Marco'],
-          ['bg-amber-500', 'Condicional'],
-          ...TIPOS_COMPROMISSO.map(
-            (t) => [CORES_COMPROMISSO[t.tipo], t.rotulo] as [string, string]
-          ),
-        ].map(([cor, rotulo]) => (
-          <li key={rotulo} className="inline-flex items-center gap-1.5">
-            <span className={`w-2 h-2 rounded-full ${cor}`} aria-hidden />
-            {rotulo}
-          </li>
-        ))}
-      </ul>
-
-      {/* Detalhe do dia selecionado */}
-      <div className="border border-slate-200 dark:border-slate-800 rounded-md">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-800">
-          <h4 className="text-sm font-semibold capitalize text-slate-900 dark:text-slate-100">
-            {detalheData}
-          </h4>
-          <button
-            type="button"
-            onClick={() => abrirNovo(diaSelecionado)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <CalendarPlus className="w-4 h-4" />
-            {canEdit ? 'Adicionar compromisso' : 'Desbloquear para adicionar'}
-          </button>
-        </div>
-        {celulaSelecionada &&
-        celulaSelecionada.feriados.length === 0 &&
-        celulaSelecionada.compromissos.length === 0 ? (
-          <p className="px-3.5 py-3 text-sm text-slate-500 dark:text-slate-400">
-            Nenhum feriado, recesso ou compromisso neste dia.
-          </p>
-        ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-            {celulaSelecionada?.feriados.map((f) => (
-              <li
-                key={f.id}
-                className="flex items-start gap-3 px-3.5 py-2.5 bg-white dark:bg-slate-900"
-              >
-                <span
-                  className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${corFeriado(f)}`}
-                  aria-hidden
-                />
-                <span className="flex-1 min-w-0 text-sm text-slate-800 dark:text-slate-200">
-                  {f.descricao}
-                </span>
-                <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                  {rotuloFeriado(f)}
-                </span>
-              </li>
-            ))}
-            {celulaSelecionada?.compromissos.map((c) =>
-              itemCompromisso(c, false)
-            )}
-          </ul>
-        )}
-      </div>
-
-      {/* Formulário de compromisso */}
-      {form && (
+  const formulario = form ? (
         <form
           onSubmit={salvar}
           className="border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30 rounded-md p-4 space-y-3"
@@ -497,7 +342,7 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
             </h4>
             <button
               type="button"
-              onClick={() => setForm(null)}
+              onClick={cancelarForm}
               className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer"
               aria-label="Fechar formulário"
             >
@@ -661,14 +506,169 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setForm(null)}
+              onClick={cancelarForm}
               className={botaoSecundario}
             >
               Cancelar
             </button>
           </div>
         </form>
-      )}
+  ) : null;
+
+  return (
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Calendário escolar
+          </h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Feriados, recessos e compromissos (reuniões, avaliações, conselhos)
+            num mês só. Toque num dia para abrir a janela dele. Compromisso
+            não cancela aula.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMesRef((p) => mesVizinho(p.ano, p.mes, -1))}
+            className={botaoSecundario}
+            aria-label="Mês anterior"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <span className="min-w-[150px] text-center text-sm font-semibold capitalize text-slate-900 dark:text-slate-100">
+            {mes.titulo}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMesRef((p) => mesVizinho(p.ano, p.mes, 1))}
+            className={botaoSecundario}
+            aria-label="Próximo mês"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          <button type="button" onClick={irParaHoje} className={botaoSecundario}>
+            Hoje
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] border-collapse" aria-label={`Calendário de ${mes.titulo}`}>
+          <thead>
+            <tr>
+              {['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((d) => (
+                <th
+                  key={d}
+                  className="px-1 py-1.5 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400"
+                >
+                  {d}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {mes.semanas.map((semana, i) => (
+              <tr key={i}>
+                {semana.map((celula) => {
+                  const selecionado = celula.dataBR === diaSelecionado;
+                  const total = celula.feriados.length + celula.compromissos.length;
+                  return (
+                    <td key={celula.dataBR} className="p-0.5 align-top">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiaSelecionado(celula.dataBR);
+                          setDiaAberto(true);
+                        }}
+                        aria-pressed={selecionado}
+                        aria-haspopup="dialog"
+                        aria-label={`${celula.dataBR}${total ? `, ${total} item(ns)` : ''}. Abrir janela do dia`}
+                        className={`w-full min-h-[64px] sm:min-h-[84px] rounded-md border px-1.5 py-1 text-left align-top transition-colors cursor-pointer ${
+                          selecionado
+                            ? 'border-blue-600 ring-2 ring-blue-600/40 bg-blue-50 dark:bg-blue-950/50'
+                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                        } ${celula.mesAtual ? '' : 'opacity-40'}`}
+                      >
+                        <span
+                          className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-sm font-semibold tabular-nums ${
+                            celula.hoje
+                              ? 'bg-blue-600 text-white'
+                              : 'text-slate-800 dark:text-slate-200'
+                          }`}
+                        >
+                          {celula.dia}
+                        </span>
+                        <span className="mt-1 flex flex-wrap gap-1">
+                          {celula.feriados.map((f) => (
+                            <span
+                              key={f.id}
+                              title={`${rotuloFeriado(f)}: ${f.descricao}`}
+                              className={`w-2 h-2 rounded-full ${corFeriado(f)}`}
+                            />
+                          ))}
+                          {celula.compromissos.map((c) => (
+                            <span
+                              key={c.id}
+                              title={`${rotuloTipoCompromisso(c.tipo)}: ${c.titulo}`}
+                              className={`w-2 h-2 rounded-full ${CORES_COMPROMISSO[c.tipo]}`}
+                            />
+                          ))}
+                        </span>
+                        <span className="mt-1 hidden sm:block space-y-0.5">
+                          {celula.feriados.slice(0, 1).map((f) => (
+                            <span
+                              key={f.id}
+                              className="block truncate text-[11px] leading-tight text-slate-600 dark:text-slate-300"
+                            >
+                              {f.descricao}
+                            </span>
+                          ))}
+                          {celula.compromissos.slice(0, 2).map((c) => (
+                            <span
+                              key={c.id}
+                              className="block truncate text-[11px] leading-tight font-medium text-slate-800 dark:text-slate-200"
+                            >
+                              {c.inicio ? `${c.inicio} ` : ''}
+                              {c.titulo}
+                            </span>
+                          ))}
+                          {total > 3 && (
+                            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                              +{total - 3} mais
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300" aria-label="Legenda">
+        {[
+          ['bg-red-500', 'Feriado'],
+          ['bg-orange-500', 'Recesso'],
+          ['bg-blue-500', 'Marco'],
+          ['bg-amber-500', 'Condicional'],
+          ...TIPOS_COMPROMISSO.map(
+            (t) => [CORES_COMPROMISSO[t.tipo], t.rotulo] as [string, string]
+          ),
+        ].map(([cor, rotulo]) => (
+          <li key={rotulo} className="inline-flex items-center gap-1.5">
+            <span className={`w-2 h-2 rounded-full ${cor}`} aria-hidden />
+            {rotulo}
+          </li>
+        ))}
+      </ul>
+
+      {/* Formulário (fora da janela do dia) */}
+      {form && !formNoModal && formulario}
 
       {/* Lista de compromissos com filtro */}
       <div className="space-y-3">
@@ -729,6 +729,96 @@ export const CalendarioEscolarPanel: React.FC<CalendarioEscolarPanelProps> = ({
           </ul>
         )}
       </div>
+
+      {/* Janela do dia: visualização e edição dos compromissos */}
+      {diaAberto && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 dark:bg-black/70 p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) fecharDia();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="janela-dia-titulo"
+            className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-lg sm:rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg"
+          >
+            <div className="sticky top-0 flex items-start justify-between gap-4 px-4 sm:px-5 py-3.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+              <h4
+                id="janela-dia-titulo"
+                className="text-base font-semibold capitalize text-slate-900 dark:text-slate-100"
+              >
+                {detalheData}
+              </h4>
+              <button
+                type="button"
+                ref={fecharDiaRef}
+                onClick={fecharDia}
+                className="inline-flex items-center justify-center w-9 h-9 shrink-0 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md transition-colors cursor-pointer"
+                aria-label="Fechar janela do dia"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-4 sm:px-5 py-4 space-y-4">
+              {form && formNoModal ? (
+                formulario
+              ) : (
+                <>
+                  {celulaSelecionada &&
+                  celulaSelecionada.feriados.length === 0 &&
+                  celulaSelecionada.compromissos.length === 0 ? (
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                      Nenhum feriado, recesso ou compromisso neste dia.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
+                      {celulaSelecionada?.feriados.map((f) => (
+                        <li
+                          key={f.id}
+                          className="flex items-start gap-3 px-3.5 py-2.5 bg-white dark:bg-slate-900"
+                        >
+                          <span
+                            className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${corFeriado(f)}`}
+                            aria-hidden
+                          />
+                          <span className="flex-1 min-w-0 text-sm text-slate-800 dark:text-slate-200">
+                            {f.descricao}
+                          </span>
+                          <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {rotuloFeriado(f)}
+                          </span>
+                        </li>
+                      ))}
+                      {celulaSelecionada?.compromissos.map((c) =>
+                        itemCompromisso(c, false, true)
+                      )}
+                    </ul>
+                  )}
+                  {!canEdit && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Edição bloqueada: você está só visualizando. Desbloqueie
+                      para adicionar, editar ou excluir compromissos.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => abrirNovo(diaSelecionado, true)}
+                    className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-2.5 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <CalendarPlus className="w-4 h-4" />
+                    {canEdit
+                      ? 'Adicionar compromisso'
+                      : 'Desbloquear para adicionar'}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmModal
         open={Boolean(excluir)}
