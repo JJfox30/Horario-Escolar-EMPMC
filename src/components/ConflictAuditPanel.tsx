@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertOctagon,
+  AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   DoorOpen,
   Filter,
   ShieldAlert,
@@ -9,24 +11,19 @@ import {
   UserX,
 } from 'lucide-react';
 import { RegistroAula } from '../types/schedule';
+import { capitalize } from '../utils/scheduleParser';
 import {
-  capitalize,
-  getHorarioAula,
-  getLabelDia,
-  normalizar,
-  ordemDiaIndex,
-} from '../utils/scheduleParser';
+  ConflitoGrade,
+  detectarConflitosGrade,
+} from '../utils/geradorHorario';
 
-export interface ScheduleConflict {
-  id: string;
-  tipo: 'professor' | 'sala';
-  recurso: string;
-  dia: string;
-  diaLabel: string;
-  horario: string;
-  faixa: string;
-  ocorrencias: RegistroAula[];
-}
+export type ScheduleConflict = ConflitoGrade;
+
+/**
+ * Detecção única de conflitos (professor/sala), compartilhada com o
+ * Gerador: mesma semântica de blocos fixos e coletivos.
+ */
+export const detectScheduleConflicts = detectarConflitosGrade;
 
 interface ConflictAuditPanelProps {
   registros: RegistroAula[];
@@ -34,171 +31,111 @@ interface ConflictAuditPanelProps {
   onEditConflictCell?: (registro: RegistroAula) => void;
 }
 
-const COLLECTIVE_PREFIXES = [
-  'VIVENCIA',
-  'CONEXAO',
-  'INTERVALO',
-  'ALMOCO',
-  'CLUBE',
-  'ARTE QUE CONTA',
-  'CULTURA HIP-HOP',
-  'CULTURA HIP HOP',
-  'ACEPATE',
-  'SUBST',
-];
-
-const DISCIPLINE_PREFIXES = [
-  'PRE-MEDIO',
-  'PRE MEDIO',
-  'HIST',
-  'GEO',
-  'CIE',
-  'PORT',
-  'MAT',
-  'ARTE',
-  'EF',
-  'ING',
-];
-
-const MULTI_PREFIX_REGEX = /^(?:MU|GC|IC)\s*[-,:]?\s*/i;
-
-function extractTeacherIdentifiers(r: RegistroAula): string[] {
-  const norm = normalizar(r.professor);
-  if (!norm) return [];
-
-  // Skip collective school-wide blocks or placeholder slots
-  if (
-    COLLECTIVE_PREFIXES.some(
-      (prefix) =>
-        norm === prefix ||
-        norm.startsWith(`${prefix} `) ||
-        norm.startsWith(`${prefix}-`)
-    )
-  ) {
-    return [];
-  }
-
-  // Multi-teacher workshops (MU, GC, IC)
-  if (/^(?:MU|GC|IC)(?:\s|$|-|,|:)/.test(norm)) {
-    const rest = norm.replace(MULTI_PREFIX_REGEX, '').trim();
-    if (!rest) return [];
-    return rest
-      .split(/\s*(?:,|\/|\s+E\s+|\s+-\s+)\s*/g)
-      .map((name) => name.trim())
-      .filter((name) => name.length >= 2);
-  }
-
-  // Regular classes & Pré-Médio with explicit teacher name
-  for (const prefix of DISCIPLINE_PREFIXES) {
-    if (norm.startsWith(`${prefix} `)) {
-      const teacher = norm.slice(prefix.length).trim();
-      return teacher ? [teacher] : [];
-    }
-  }
-
-  if (r.tipo === 'regular') {
-    return [norm];
-  }
-
-  return [];
+interface GradeConflictAlertProps {
+  conflitos: ScheduleConflict[];
+  onFilterSlotInGrid?: (dia: string, horario: string) => void;
+  onEditConflictCell?: (registro: RegistroAula) => void;
 }
 
-export function detectScheduleConflicts(
-  registros: RegistroAula[]
-): ScheduleConflict[] {
-  const bySlot: Record<string, { dia: string; horario: string; itens: RegistroAula[] }> = {};
+/**
+ * Alerta compacto no topo da aba Grade: só aparece quando há conflito,
+ * lista dia/horário/tipo/quem/turmas e leva às células envolvidas.
+ * Apenas sinaliza — não bloqueia a edição nem corrige nada.
+ */
+export const GradeConflictAlert: React.FC<GradeConflictAlertProps> = ({
+  conflitos,
+  onFilterSlotInGrid,
+  onEditConflictCell,
+}) => {
+  const [aberto, setAberto] = useState(true);
+  if (conflitos.length === 0) return null;
+  const profCount = conflitos.filter((c) => c.tipo === 'professor').length;
+  const salaCount = conflitos.length - profCount;
 
-  registros.forEach((r) => {
-    const diaKey = normalizar(r.dia);
-    const horKey = r.horario.trim();
-    if (!diaKey || !horKey) return;
-    const slotKey = `${diaKey}|${horKey}`;
-    if (!bySlot[slotKey]) {
-      bySlot[slotKey] = { dia: r.dia.trim(), horario: horKey, itens: [] };
-    }
-    bySlot[slotKey].itens.push(r);
-  });
+  return (
+    <section
+      className="bg-red-50/70 dark:bg-red-950/25 border border-red-200 dark:border-red-900/70 rounded-lg no-print"
+      aria-label="Conflitos na grade"
+    >
+      <button
+        type="button"
+        onClick={() => setAberto((v) => !v)}
+        aria-expanded={aberto}
+        className="w-full flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-left cursor-pointer"
+      >
+        <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+        <span className="text-sm font-semibold text-red-900 dark:text-red-200">
+          {conflitos.length} conflito(s) na grade
+        </span>
+        <span className="text-xs text-red-700 dark:text-red-300">
+          {profCount > 0 && `${profCount} de professor`}
+          {profCount > 0 && salaCount > 0 && ' · '}
+          {salaCount > 0 && `${salaCount} de sala`}
+          {' — toque num item para ver as células'}
+        </span>
+        <ChevronDown
+          className={`w-4 h-4 ml-auto text-red-600 dark:text-red-400 transition-transform ${aberto ? 'rotate-180' : ''}`}
+        />
+      </button>
 
-  const conflicts: ScheduleConflict[] = [];
-
-  Object.entries(bySlot).forEach(([slotKey, slot]) => {
-    const time = getHorarioAula(slot.horario);
-    const faixa = time.inicio !== '--:--' ? `${time.inicio}–${time.fim}` : '';
-    const diaLabel = getLabelDia(slot.dia);
-
-    // 1. Conflitos de Professor
-    const byTeacher: Record<string, RegistroAula[]> = {};
-    slot.itens.forEach((r) => {
-      const teachers = extractTeacherIdentifiers(r);
-      teachers.forEach((t) => {
-        if (!byTeacher[t]) byTeacher[t] = [];
-        // Avoid duplicating same turma entry if same teacher parsed twice
-        if (!byTeacher[t].some((existing) => existing.turma === r.turma)) {
-          byTeacher[t].push(r);
-        }
-      });
-    });
-
-    Object.entries(byTeacher).forEach(([teacherNorm, ocorrencias]) => {
-      const distinctTurmas = new Set(ocorrencias.map((o) => o.turma.trim()));
-      if (distinctTurmas.size >= 2) {
-        conflicts.push({
-          id: `prof-${slotKey}-${teacherNorm}`,
-          tipo: 'professor',
-          recurso: `Prof. ${capitalize(teacherNorm)}`,
-          dia: slot.dia,
-          diaLabel,
-          horario: slot.horario,
-          faixa,
-          ocorrencias,
-        });
-      }
-    });
-
-    // 2. Conflitos de Sala
-    const byRoom: Record<string, { displayRoom: string; itens: RegistroAula[] }> = {};
-    slot.itens.forEach((r) => {
-      const rawRoom = String(r.salaRef || '').trim();
-      const normRoom = normalizar(rawRoom);
-      if (!normRoom) return;
-      if (!byRoom[normRoom]) {
-        byRoom[normRoom] = { displayRoom: rawRoom, itens: [] };
-      }
-      if (!byRoom[normRoom].itens.some((existing) => existing.turma === r.turma)) {
-        byRoom[normRoom].itens.push(r);
-      }
-    });
-
-    Object.entries(byRoom).forEach(([roomNorm, group]) => {
-      const distinctTurmas = new Set(group.itens.map((o) => o.turma.trim()));
-      if (distinctTurmas.size >= 2) {
-        conflicts.push({
-          id: `sala-${slotKey}-${roomNorm}`,
-          tipo: 'sala',
-          recurso: group.displayRoom,
-          dia: slot.dia,
-          diaLabel,
-          horario: slot.horario,
-          faixa,
-          ocorrencias: group.itens,
-        });
-      }
-    });
-  });
-
-  // Sort chronologically by day, period, and type (professor first)
-  conflicts.sort((a, b) => {
-    const da = ordemDiaIndex(a.dia);
-    const db = ordemDiaIndex(b.dia);
-    if (da !== db) return (da < 0 ? 99 : da) - (db < 0 ? 99 : db);
-    const ha = a.horario.localeCompare(b.horario);
-    if (ha !== 0) return ha;
-    if (a.tipo !== b.tipo) return a.tipo === 'professor' ? -1 : 1;
-    return a.recurso.localeCompare(b.recurso);
-  });
-
-  return conflicts;
-}
+      {aberto && (
+        <ul className="px-3.5 pb-3 space-y-1.5">
+          {conflitos.map((c) => (
+            <li
+              key={c.id}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md bg-white/80 dark:bg-slate-900/80 border border-red-100 dark:border-red-900/50 px-2.5 py-2"
+            >
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${
+                  c.tipo === 'professor'
+                    ? 'bg-red-100 dark:bg-red-900/60 text-red-800 dark:text-red-200'
+                    : 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200'
+                }`}
+              >
+                {c.tipo === 'professor' ? (
+                  <UserX className="w-3 h-3" />
+                ) : (
+                  <DoorOpen className="w-3 h-3" />
+                )}
+                {c.tipo === 'professor' ? 'Professor' : 'Sala'}
+              </span>
+              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                {c.recurso}
+              </span>
+              <span className="text-xs text-slate-600 dark:text-slate-300">
+                {c.diaLabel}, {c.horario} aula{c.faixa ? ` (${c.faixa})` : ''}
+              </span>
+              <span className="flex flex-wrap gap-1">
+                {c.ocorrencias.map((oc) => (
+                  <button
+                    key={`${oc.turma}-${oc.professor}`}
+                    type="button"
+                    onClick={() => onEditConflictCell?.(oc)}
+                    title="Abrir esta aula na grade"
+                    className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-200 hover:border-blue-400 dark:hover:border-blue-600 transition-colors cursor-pointer"
+                  >
+                    <span className="font-mono font-bold">{oc.turma}</span>{' '}
+                    {capitalize(oc.professor)}
+                  </button>
+                ))}
+              </span>
+              {onFilterSlotInGrid && (
+                <button
+                  type="button"
+                  onClick={() => onFilterSlotInGrid(c.dia, c.horario)}
+                  className="ml-auto inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 rounded hover:bg-blue-50 dark:hover:bg-blue-950/60 transition-colors cursor-pointer"
+                >
+                  <Filter className="w-3 h-3" />
+                  Ver na grade
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+};
 
 export const ConflictAuditPanel: React.FC<ConflictAuditPanelProps> = ({
   registros,

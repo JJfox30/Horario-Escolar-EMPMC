@@ -1,5 +1,12 @@
 import { EscolaConfig, RegistroAula } from '../types/schedule';
-import { buildCellText, normalizar } from './scheduleParser';
+import {
+  buildCellText,
+  capitalize,
+  getHorarioAula,
+  getLabelDia,
+  normalizar,
+  ordemDiaIndex,
+} from './scheduleParser';
 
 /*
  * Gerador automático de grade (integração do protótipo validado com os
@@ -129,41 +136,133 @@ export interface ChoqueSala {
   aulas: string[];
 }
 
+export interface ConflitoGrade {
+  id: string;
+  tipo: 'professor' | 'sala';
+  recurso: string;
+  dia: string;
+  diaLabel: string;
+  horario: string;
+  faixa: string;
+  ocorrencias: RegistroAula[];
+}
+
+/**
+ * Conflitos da grade informada, na mesma semântica do Gerador: professor
+ * (inclusive citado em bloco fixo MU/GC/IC/pré-médio) ou sala em 2+ turmas
+ * no mesmo dia/horário. Blocos coletivos (vivência, conexão, clube etc.)
+ * não ocupam professor. Apenas sinaliza — nunca corrige silenciosamente.
+ * É a detecção única usada pela aba Grade, pela auditoria e pelo Gerador.
+ */
+export function detectarConflitosGrade(
+  registros: RegistroAula[]
+): ConflitoGrade[] {
+  const porSlot = new Map<
+    string,
+    { dia: string; horario: string; itens: RegistroAula[] }
+  >();
+  registros.forEach((r) => {
+    const dia = r.dia.trim();
+    const horario = r.horario.trim();
+    if (!dia || !horario) return;
+    const chave = `${normalizar(dia)}|${normalizar(horario)}`;
+    const slot = porSlot.get(chave) || { dia, horario, itens: [] };
+    slot.itens.push(r);
+    porSlot.set(chave, slot);
+  });
+
+  const conflitos: ConflitoGrade[] = [];
+  porSlot.forEach((slot, slotChave) => {
+    const tempo = getHorarioAula(slot.horario);
+    const faixa = tempo.inicio !== '--:--' ? `${tempo.inicio}–${tempo.fim}` : '';
+    const diaLabel = getLabelDia(slot.dia);
+
+    const porProfessor = new Map<string, RegistroAula[]>();
+    slot.itens.forEach((r) => {
+      const texto = buildCellText(
+        r.professor,
+        r.salaRef,
+        r.tipo,
+        r.textoOriginal
+      );
+      professoresDaCelula(texto).forEach((professor) => {
+        const lista = porProfessor.get(professor) || [];
+        if (!lista.some((o) => o.turma.trim() === r.turma.trim())) {
+          lista.push(r);
+        }
+        porProfessor.set(professor, lista);
+      });
+    });
+    porProfessor.forEach((ocorrencias, professor) => {
+      if (new Set(ocorrencias.map((o) => o.turma.trim())).size < 2) return;
+      conflitos.push({
+        id: `prof-${slotChave}-${professor}`,
+        tipo: 'professor',
+        recurso: `Prof. ${capitalize(professor)}`,
+        dia: slot.dia,
+        diaLabel,
+        horario: slot.horario,
+        faixa,
+        ocorrencias,
+      });
+    });
+
+    const porSala = new Map<string, { sala: string; itens: RegistroAula[] }>();
+    slot.itens.forEach((r) => {
+      const sala = String(r.salaRef || '').trim();
+      if (!sala) return;
+      const chave = normalizar(sala);
+      const grupo = porSala.get(chave) || { sala, itens: [] };
+      if (!grupo.itens.some((o) => o.turma.trim() === r.turma.trim())) {
+        grupo.itens.push(r);
+      }
+      porSala.set(chave, grupo);
+    });
+    porSala.forEach((grupo, salaNorm) => {
+      if (new Set(grupo.itens.map((o) => o.turma.trim())).size < 2) return;
+      conflitos.push({
+        id: `sala-${slotChave}-${salaNorm}`,
+        tipo: 'sala',
+        recurso: grupo.sala,
+        dia: slot.dia,
+        diaLabel,
+        horario: slot.horario,
+        faixa,
+        ocorrencias: grupo.itens,
+      });
+    });
+  });
+
+  return conflitos.sort((a, b) => {
+    const da = ordemDiaIndex(a.dia);
+    const db = ordemDiaIndex(b.dia);
+    if (da !== db) return da - db;
+    const horario = a.horario.localeCompare(b.horario, 'pt-BR', {
+      numeric: true,
+    });
+    if (horario !== 0) return horario;
+    if (a.tipo !== b.tipo) return a.tipo === 'professor' ? -1 : 1;
+    return a.recurso.localeCompare(b.recurso, 'pt-BR');
+  });
+}
+
 /**
  * Choques de sala da grade informada: mesma sala em 2+ turmas no mesmo
  * dia/horário. Apenas sinaliza — nunca corrige silenciosamente.
  */
 export function detectarChoquesSala(registros: RegistroAula[]): ChoqueSala[] {
-  const grupos = new Map<string, RegistroAula[]>();
-  registros.forEach((r) => {
-    const sala = String(r.salaRef || '').trim();
-    if (!sala) return;
-    const chave = `${normalizar(r.dia)}|${normalizar(r.horario)}|${normalizar(sala)}`;
-    const lista = grupos.get(chave) || [];
-    lista.push(r);
-    grupos.set(chave, lista);
-  });
-  const choques: ChoqueSala[] = [];
-  grupos.forEach((lista) => {
-    const turmas = [...new Set(lista.map((r) => r.turma))];
-    if (lista.length < 2 || turmas.length < 2) return;
-    choques.push({
-      dia: lista[0].dia,
-      horario: lista[0].horario,
-      sala: lista[0].salaRef.trim(),
-      turmas,
-      aulas: lista.map(
+  return detectarConflitosGrade(registros)
+    .filter((c) => c.tipo === 'sala')
+    .map((c) => ({
+      dia: c.dia,
+      horario: c.horario,
+      sala: c.recurso,
+      turmas: [...new Set(c.ocorrencias.map((r) => r.turma))],
+      aulas: c.ocorrencias.map(
         (r) =>
           `${r.turma}: ${buildCellText(r.professor, r.salaRef, r.tipo, r.textoOriginal)}`
       ),
-    });
-  });
-  return choques.sort(
-    (a, b) =>
-      a.dia.localeCompare(b.dia, 'pt-BR') ||
-      a.horario.localeCompare(b.horario, 'pt-BR', { numeric: true }) ||
-      a.sala.localeCompare(b.sala, 'pt-BR')
-  );
+    }));
 }
 
 export function construirModeloGerador(
