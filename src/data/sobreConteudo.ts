@@ -286,6 +286,16 @@ export const GUIA_SECOES: GuiaSecao[] = [
     resumo: 'PDF da grade, link somente leitura e Modo Quadro para TV.',
     itens: [
       {
+        titulo: 'Imprimir grade e calendário (uma página, paisagem)',
+        paraQueServe:
+          'O ícone de impressora da linha superior imprime o quadro de horários inteiro numa única página A4 em modo paisagem, com escola, turmas e data. Na aba Calendário, o botão Imprimir gera o mês exibido numa página paisagem com as etiquetas dos compromissos e a legenda de cores; dá para imprimir 3, 6 ou 12 meses de uma vez, um mês por página.',
+        passos: [
+          'Grade: toque no ícone de impressora no topo. Se houver filtros ativos, imprime a grade filtrada da tela.',
+          'Calendário: abra a aba Calendário, escolha quantos meses a partir do mês exibido e toque em Imprimir.',
+          'Na janela de impressão, confira A4 e paisagem; as cores das etiquetas e da legenda saem fiéis.',
+        ],
+      },
+      {
         titulo: 'PDF da grade',
         paraQueServe:
           'Gera a grade por turma ou por professor em PDF, uma página para cada, pronta para imprimir e afixar.',
@@ -350,6 +360,15 @@ export const GUIA_SECOES: GuiaSecao[] = [
 ];
 
 export const TIMELINE_ATUALIZACOES: AtualizacaoTimeline[] = [
+  {
+    data: '02/01/2027',
+    titulo: 'Impressão em uma página paisagem: grade e calendário',
+    itens: [
+      'O quadro de horários imprime inteiro numa única página A4 em modo paisagem, sem cortar turma nem aula, com cabeçalho da escola e data de impressão.',
+      'O calendário imprime o mês exibido numa página paisagem, com etiquetas de compromissos, feriados/recessos e legenda de cores completa.',
+      'Dá para imprimir vários meses de uma vez (3, 6 ou 12), um mês por página, a partir do mês exibido.',
+    ],
+  },
   {
     data: '02/01/2027',
     titulo: 'Compromissos visíveis no calendário mensal',

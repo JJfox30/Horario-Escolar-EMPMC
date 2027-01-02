@@ -123,6 +123,11 @@ import {
 } from './utils/linkSomenteLeitura';
 import { WorkspaceDispatchView } from './components/WorkspaceDispatchView';
 import { SobreView } from './components/SobreView';
+import {
+  ImpressaoCalendario,
+  ImpressaoGrade,
+} from './components/ImpressaoViews';
+import { MesReferencia } from './utils/impressao';
 import { ConfirmModal } from './components/ConfirmModal';
 import { PasswordModal } from './components/PasswordModal';
 import { ProfessorWorkloadModal } from './components/ProfessorWorkloadModal';
@@ -296,6 +301,23 @@ function AppPrincipal() {
   });
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
   const [exportarPdfOpen, setExportarPdfOpen] = useState(false);
+  // Folha de impressão dedicada (uma página A4 paisagem): grade ou
+  // calendário (um mês por página). null = nenhuma folha montada.
+  const [impressao, setImpressao] = useState<
+    { tipo: 'grade' } | { tipo: 'calendario'; meses: MesReferencia[] } | null
+  >(null);
+  const imprimirFolha = (
+    pedido: { tipo: 'grade' } | { tipo: 'calendario'; meses: MesReferencia[] }
+  ) => {
+    setImpressao(pedido);
+    // Espera a folha montar antes de abrir a janela de impressão.
+    setTimeout(() => window.print(), 120);
+  };
+  useEffect(() => {
+    const limpar = () => setImpressao(null);
+    window.addEventListener('afterprint', limpar);
+    return () => window.removeEventListener('afterprint', limpar);
+  }, []);
   const [sheetsModalTab, setSheetsModalTab] = useState<GoogleSheetsModalTab>('export');
   const [legendExpanded, setLegendExpanded] = useState(false);
   const pwa = usePWAInstall();
@@ -1584,7 +1606,8 @@ function AppPrincipal() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <>
+    <div className="app-shell min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* Top Bar — 3-Zone Contract */}
       <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 no-print pt-safe">
         <div className="max-w-[1400px] mx-auto px-3 sm:px-6 py-2 sm:py-0 sm:h-16 flex flex-wrap items-center justify-between gap-2 sm:gap-8">
@@ -1679,12 +1702,9 @@ function AppPrincipal() {
             )}
             <button
               type="button"
-              onClick={() => {
-                if (activeTab !== 'grade') setActiveTab('grade');
-                setTimeout(() => window.print(), 50);
-              }}
-              aria-label="Imprimir grade"
-              title="Imprimir grade"
+              onClick={() => imprimirFolha({ tipo: 'grade' })}
+              aria-label="Imprimir grade em uma página (paisagem)"
+              title="Imprimir grade em uma página (paisagem)"
               className="inline-flex items-center justify-center w-10 h-10 text-white bg-slate-900 dark:bg-blue-600 rounded-md hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors shrink-0 cursor-pointer"
             >
               <Printer className="w-5 h-5" aria-hidden />
@@ -2470,6 +2490,9 @@ function AppPrincipal() {
             }
             onRestoreDefaults={() => setFeriados(DEFAULT_FERIADOS)}
             onUpdateCompromissos={setCompromissos}
+            onImprimirCalendario={(meses) =>
+              imprimirFolha({ tipo: 'calendario', meses })
+            }
           />
         )}
 
@@ -2812,5 +2835,30 @@ function AppPrincipal() {
         onClose={() => pwa.setIosGuideOpen(false)}
       />
     </div>
+
+    {/* Folha de impressão dedicada: oculta na tela, uma página A4
+        paisagem por folha (grade inteira ou um mês do calendário). */}
+    {impressao?.tipo === 'grade' && (
+      <ImpressaoGrade
+        titulo={horarioEscolarTitulo(escolaConfig)}
+        nomeEscola={escolaTitulo(escolaConfig)}
+        dataImpressao={new Date().toLocaleDateString('pt-BR')}
+        registros={filteredResult.filtrado}
+        turmas={filteredResult.turmasVisiveis}
+        dias={filteredResult.diasUsados}
+        horarios={filteredResult.horariosUsados}
+        coresProf={dados.cores}
+      />
+    )}
+    {impressao?.tipo === 'calendario' && (
+      <ImpressaoCalendario
+        nomeEscola={escolaTitulo(escolaConfig)}
+        dataImpressao={new Date().toLocaleDateString('pt-BR')}
+        meses={impressao.meses}
+        feriados={feriados}
+        compromissos={compromissos}
+      />
+    )}
+    </>
   );
 }

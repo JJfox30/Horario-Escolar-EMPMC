@@ -23,6 +23,7 @@ import {
 } from '../utils/feriadosBrasilApi';
 import { ConfirmModal } from './ConfirmModal';
 import { CalendarioEscolarPanel } from './CalendarioEscolarPanel';
+import { MesReferencia } from '../utils/impressao';
 
 interface HolidaysViewProps {
   feriados: FeriadoItem[];
@@ -43,6 +44,7 @@ interface HolidaysViewProps {
   onRemoveFeriado: (id: string) => void;
   onRestoreDefaults: () => void;
   onUpdateCompromissos: (compromissos: CompromissoItem[]) => void;
+  onImprimirCalendario: (meses: MesReferencia[]) => void;
 }
 
 export const HolidaysView: React.FC<HolidaysViewProps> = ({
@@ -59,6 +61,7 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
   onRemoveFeriado,
   onRestoreDefaults,
   onUpdateCompromissos,
+  onImprimirCalendario,
 }) => {
   const [dateInput, setDateInput] = useState('');
   const [descInput, setDescInput] = useState('');
@@ -223,6 +226,7 @@ export const HolidaysView: React.FC<HolidaysViewProps> = ({
         canEdit={canEdit}
         onRequestUnlock={onRequestUnlock}
         onUpdateCompromissos={onUpdateCompromissos}
+        onImprimirCalendario={onImprimirCalendario}
       />
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
