@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   CargaAlvoEntry,
+  CompromissoItem,
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
@@ -83,6 +84,7 @@ import {
 import { renameMateria } from './utils/materiasCadastro';
 import { mergeCalendarioEscolar2027 } from './utils/calendarioEscolar2027';
 import { aplicarImportacaoFeriados } from './utils/feriadosBrasilApi';
+import { renomearProfessorCompromissos } from './utils/compromissos';
 import { exportGradeToPDF, exportScheduleToPDF } from './utils/pdfExporter';
 import { professoresPdfGrade } from './utils/pdfGrade';
 import {
@@ -161,6 +163,7 @@ const STORAGE_KEYS = {
   indisponibilidades: 'horario_escolar_indisponibilidades_v1',
   cargaAlvo: 'horario_escolar_carga_alvo_v1',
   feriados: 'empmc_2026_feriados_v1',
+  compromissos: 'horario_escolar_compromissos_v1',
   migCalendario2027: 'horario_escolar_mig_calendario_2027_v1',
   controle: 'empmc_2026_controle_v1',
   config: 'empmc_2026_dispatch_cfg_v1',
@@ -445,6 +448,10 @@ function AppPrincipal() {
         undefined
       ),
       feriados,
+      compromissos: readStorage<CompromissoItem[] | undefined>(
+        STORAGE_KEYS.compromissos,
+        undefined
+      ),
       controle: readStorage(STORAGE_KEYS.controle, {}),
       dispatchConfig: {
         ...dispatchSaved,
@@ -502,6 +509,9 @@ function AppPrincipal() {
   const [feriados, setFeriados] = useState<FeriadoItem[]>(() =>
     cloneEscolaSalva(escolaInicial).feriados
   );
+  const [compromissos, setCompromissos] = useState<CompromissoItem[]>(() =>
+    cloneEscolaSalva(escolaInicial).compromissos
+  );
   const [controle, setControle] = useState<Record<string, ControleRegistro>>(
     () => cloneEscolaSalva(escolaInicial).controle
   );
@@ -527,6 +537,7 @@ function AppPrincipal() {
         indisponibilidades,
         cargaAlvo,
         feriados,
+        compromissos,
         controle,
         dispatchConfig,
       })
@@ -539,6 +550,7 @@ function AppPrincipal() {
     indisponibilidades,
     cargaAlvo,
     feriados,
+    compromissos,
     controle,
     dispatchConfig,
   ]);
@@ -568,6 +580,12 @@ function AppPrincipal() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.feriados, JSON.stringify(feriados));
   }, [feriados]);
+  useEffect(() => {
+    localStorage.setItem(
+      STORAGE_KEYS.compromissos,
+      JSON.stringify(compromissos)
+    );
+  }, [compromissos]);
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.controle, JSON.stringify(controle));
   }, [controle]);
@@ -1230,6 +1248,9 @@ function AppPrincipal() {
     setCargaAlvo((prev) =>
       renomearProfessorCargaAlvo(prev, nomeAntigo, nomeNovo)
     );
+    setCompromissos((prev) =>
+      renomearProfessorCompromissos(prev, nomeAntigo, nomeNovo)
+    );
     setSelProfessores((prev) =>
       prev?.map((prof) =>
         normalizar(prof) === normalizar(nomeAntigo) ? nomeNovo : prof
@@ -1354,6 +1375,7 @@ function AppPrincipal() {
     indisponibilidades: override?.indisponibilidades ?? indisponibilidades,
     cargaAlvo: override?.cargaAlvo ?? cargaAlvo,
     feriados: override?.feriados ?? feriados,
+    compromissos,
     controle: override?.limparControle ? {} : controle,
     dispatchConfig: override?.dispatchConfig ?? dispatchConfig,
   });
@@ -1416,6 +1438,7 @@ function AppPrincipal() {
       indisponibilidades,
       cargaAlvo,
       feriados,
+      compromissos,
       controle,
       dispatchConfig,
     ]
@@ -1473,6 +1496,7 @@ function AppPrincipal() {
     setIndisponibilidades(copia.indisponibilidades);
     setCargaAlvo(copia.cargaAlvo);
     setFeriados(copia.feriados);
+    setCompromissos(copia.compromissos);
     setControle(copia.controle);
     setDispatchConfig(copia.dispatchConfig);
     setEditingCell(null);
@@ -1876,6 +1900,7 @@ function AppPrincipal() {
             config={escolaConfig}
             registros={registros}
             feriados={feriados}
+            compromissos={compromissos}
             nomeEscola={escolaTitulo(escolaConfig)}
             isDark={isDark}
             onToggleTema={() => setIsDark((prev) => !prev)}
@@ -2420,7 +2445,12 @@ function AppPrincipal() {
 
         {activeTab === 'feriados' && (
           <HolidaysView
+            key={escolasState.ativaId}
             feriados={feriados}
+            compromissos={compromissos}
+            config={escolaConfig}
+            registros={registros}
+            professores={mergeProfessores(dados.professores, emailEntries)}
             anoLetivo={escolaConfig.anoLetivo}
             canEdit={isEditUnlocked}
             onRequestUnlock={() => setPasswordModalOpen(true)}
@@ -2439,6 +2469,7 @@ function AppPrincipal() {
               setFeriados((prev) => prev.filter((f) => f.id !== id))
             }
             onRestoreDefaults={() => setFeriados(DEFAULT_FERIADOS)}
+            onUpdateCompromissos={setCompromissos}
           />
         )}
 
@@ -2620,6 +2651,7 @@ function AppPrincipal() {
             indisponibilidades={indisponibilidades}
             cargaAlvo={cargaAlvo}
             feriados={feriados}
+            compromissos={compromissos}
             controle={controle}
             dispatchConfig={dispatchConfig}
             escolas={escolasState.escolas}

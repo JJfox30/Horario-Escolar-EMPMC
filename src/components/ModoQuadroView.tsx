@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarCheck,
   CalendarOff,
   Cloud,
   CloudDrizzle,
@@ -21,10 +22,16 @@ import {
   IconeClima,
 } from '../utils/climaOpenMeteo';
 import {
+  CompromissoItem,
   EscolaConfig,
   FeriadoItem,
   RegistroAula,
 } from '../types/schedule';
+import {
+  compromissosQuadro,
+  horarioCompromisso,
+  rotuloTipoCompromisso,
+} from '../utils/compromissos';
 import {
   gradeDoDiaQuadro,
   LinhaGradeQuadro,
@@ -37,6 +44,7 @@ interface ModoQuadroViewProps {
   config: EscolaConfig;
   registros: RegistroAula[];
   feriados: FeriadoItem[];
+  compromissos: CompromissoItem[];
   nomeEscola: string;
   isDark: boolean;
   onToggleTema: () => void;
@@ -59,6 +67,7 @@ export function ModoQuadroView({
   config,
   registros,
   feriados,
+  compromissos,
   nomeEscola,
   isDark,
   onToggleTema,
@@ -105,6 +114,13 @@ export function ModoQuadroView({
   const quadro = useMemo(
     () => montarQuadroDoDia(config, feriados, agora),
     [config, feriados, agora]
+  );
+
+  // Compromissos de hoje e o próximo, discretos sob o clima. Não cancelam
+  // aula: é só aviso para quem olha o quadro.
+  const compromissosDoQuadro = useMemo(
+    () => compromissosQuadro(compromissos, agora),
+    [compromissos, agora]
   );
 
   // Clima (Open-Meteo): busca ao abrir e a cada 30 min. Em erro, mantém o
@@ -256,6 +272,45 @@ export function ModoQuadroView({
                   </span>
                 )}
               </p>
+            )}
+            {(compromissosDoQuadro.hoje.length > 0 ||
+              compromissosDoQuadro.proximo) && (
+              <div className="mt-2 space-y-0.5 font-semibold text-slate-800 dark:text-slate-100 text-[clamp(0.95rem,1.8vw,1.5rem)]">
+                {compromissosDoQuadro.hoje.map((c) => (
+                  <p key={c.id} className="flex items-baseline gap-2">
+                    <CalendarCheck
+                      className="h-[0.9em] w-[0.9em] shrink-0 translate-y-[0.1em]"
+                      aria-hidden
+                    />
+                    <span>
+                      Hoje: {c.titulo}
+                      <span className="font-medium opacity-75">
+                        {' '}
+                        · {rotuloTipoCompromisso(c.tipo)} ·{' '}
+                        {horarioCompromisso(c)}
+                        {c.turma ? ` · Turma ${c.turma}` : ''}
+                        {c.professor ? ` · ${c.professor}` : ''}
+                      </span>
+                    </span>
+                  </p>
+                ))}
+                {compromissosDoQuadro.proximo && (
+                  <p className="flex items-baseline gap-2 opacity-80">
+                    <CalendarCheck
+                      className="h-[0.9em] w-[0.9em] shrink-0 translate-y-[0.1em]"
+                      aria-hidden
+                    />
+                    <span>
+                      Próximo compromisso: {compromissosDoQuadro.proximo.titulo}
+                      <span className="font-medium opacity-75">
+                        {' '}
+                        · {compromissosDoQuadro.proximo.dataBR} ·{' '}
+                        {horarioCompromisso(compromissosDoQuadro.proximo)}
+                      </span>
+                    </span>
+                  </p>
+                )}
+              </div>
             )}
             {simulacao && (
               <span className="mt-1 inline-block rounded bg-amber-200 px-2 py-0.5 text-sm font-bold text-amber-950">

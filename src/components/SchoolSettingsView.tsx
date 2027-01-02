@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
   CargaAlvoEntry,
+  CompromissoItem,
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
@@ -79,6 +80,7 @@ interface SchoolSettingsViewProps {
   indisponibilidades: IndisponibilidadeProfessor[];
   cargaAlvo: CargaAlvoEntry[];
   feriados: FeriadoItem[];
+  compromissos: CompromissoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;
   escolas: EscolaSalva[];
@@ -142,6 +144,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
   indisponibilidades,
   cargaAlvo,
   feriados,
+  compromissos,
   controle,
   dispatchConfig,
   escolas,
@@ -496,6 +499,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       emails: manterProfessores ? emailEntries : [],
       materias: manterMaterias ? materias : [],
       feriados,
+      compromissos: [],
       controle: {},
       dispatchConfig,
     });
@@ -516,6 +520,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       emails: padrao.emails,
       materias: padrao.materias,
       feriados: padrao.feriados,
+      compromissos: [],
       controle: {},
       dispatchConfig: padrao.dispatchConfig,
     });
@@ -599,6 +604,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         emails: emailEntries,
         materias,
         feriados,
+        compromissos: [],
         controle: {},
         dispatchConfig,
       });
@@ -640,6 +646,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
         indisponibilidades,
         cargaAlvo,
         feriados,
+        compromissos,
         controle,
         dispatchConfig,
         atualizadoEm: new Date().toISOString(),
@@ -654,6 +661,7 @@ export const SchoolSettingsView: React.FC<SchoolSettingsViewProps> = ({
       indisponibilidades,
       cargaAlvo,
       feriados,
+      compromissos,
       controle,
       dispatchConfig,
     });

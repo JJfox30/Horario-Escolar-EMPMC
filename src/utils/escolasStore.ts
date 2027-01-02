@@ -1,5 +1,6 @@
 import {
   CargaAlvoEntry,
+  CompromissoItem,
   ControleRegistro,
   DispatchConfig,
   EmailEntry,
@@ -20,6 +21,7 @@ import {
 import { sanitizeMaterias } from './materiasCadastro';
 import { sanitizeIndisponibilidades } from './indisponibilidade';
 import { sanitizeCargaAlvo } from './cargaAlvo';
+import { sanitizeCompromissos } from './compromissos';
 import {
   DEFAULT_EMAILS,
   DEFAULT_FERIADOS,
@@ -42,12 +44,17 @@ export interface StorageLike {
 
 export type EscolaPacote = Omit<
   EscolaSalva,
-  'id' | 'atualizadoEm' | 'materias' | 'indisponibilidades' | 'cargaAlvo'
+  'id' | 'atualizadoEm' | 'materias' | 'indisponibilidades' | 'cargaAlvo' | 'compromissos'
 > &
   Partial<
     Pick<
       EscolaSalva,
-      'id' | 'atualizadoEm' | 'materias' | 'indisponibilidades' | 'cargaAlvo'
+      | 'id'
+      | 'atualizadoEm'
+      | 'materias'
+      | 'indisponibilidades'
+      | 'cargaAlvo'
+      | 'compromissos'
     >
   >;
 
@@ -209,6 +216,8 @@ export function sanitizeEscolaSalva(
     // Backup antigo (sem o campo) entra sem carga-alvo cadastrada.
     cargaAlvo: sanitizeCargaAlvo(raw.cargaAlvo, config),
     feriados: sanitizeFeriados(raw.feriados),
+    // Backup antigo (sem o campo) entra sem compromissos.
+    compromissos: sanitizeCompromissos(raw.compromissos),
     controle: sanitizeControle(raw.controle),
     dispatchConfig: sanitizeDispatchConfig(raw.dispatchConfig),
     atualizadoEm: cleanText(raw.atualizadoEm) || new Date().toISOString(),
@@ -373,6 +382,7 @@ export function duplicateEscola(source: EscolaSalva): EscolaSalva {
     indisponibilidades: copia.indisponibilidades,
     cargaAlvo: copia.cargaAlvo,
     feriados: copia.feriados,
+    compromissos: copia.compromissos,
     controle: {},
     dispatchConfig: copia.dispatchConfig,
   });
@@ -413,6 +423,7 @@ export interface BackupEscolaPayload {
   registros: RegistroAula[];
   emails: EmailEntry[];
   feriados: FeriadoItem[];
+  compromissos: CompromissoItem[];
   controle: Record<string, ControleRegistro>;
   dispatchConfig: DispatchConfig;
 }
@@ -430,6 +441,7 @@ export function buildBackupPayload(escola: EscolaSalva): BackupEscolaPayload {
     registros: copia.registros,
     emails: copia.emails,
     feriados: copia.feriados,
+    compromissos: copia.compromissos,
     controle: copia.controle,
     dispatchConfig: copia.dispatchConfig,
   };
@@ -457,6 +469,7 @@ export function parseBackupEscolas(payload: unknown): EscolaSalva[] {
           indisponibilidades:
             escolaRaw.indisponibilidades ?? raw.indisponibilidades,
           cargaAlvo: escolaRaw.cargaAlvo ?? raw.cargaAlvo,
+          compromissos: escolaRaw.compromissos ?? raw.compromissos,
         },
         { forceNewId: true }
       ),
